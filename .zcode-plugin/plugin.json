@@ -1,0 +1,36 @@
+{
+  "name": "token-speed",
+  "version": "0.1.0",
+  "description": "Show live output token speed in the composer status row.",
+  "author": {
+    "name": "local"
+  },
+  "extension": {
+    "engines": {
+      "zcode": "^1.4.0"
+    },
+    "main": "./extension.js",
+    "activationEvents": [
+      "onAvailable"
+    ],
+    "contributes": {
+      "commands": [
+        {
+          "id": "noop",
+          "title": "Token Speed"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "composer.status": [
+      {
+        "id": "tps",
+        "target": {
+          "command": "noop"
+        },
+        "order": 100
+      }
+    ]
+  }
+}
