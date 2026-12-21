@@ -2,8 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const MAX_ROUNDS_PER_SESSION = 50;
+const MAX_ROUNDS_PER_SESSION = 500;
 const MAX_SESSIONS = 200;
+const DEFAULT_HISTORY_LIMIT = 20;
+const GLOBAL_HISTORY_LIMIT = 20;
 const STREAM_IDLE_RESET_MS = 15_000;
 const IDLE_TEXT = "—";
 const IDLE_TOOLTIP = "点击查看输出速度统计";
@@ -319,27 +321,94 @@ function findFallbackSessionId() {
   return latest?.sessionId ?? null;
 }
 
-function getStats(requestedSessionId) {
+function summarizeRounds(rounds) {
+  let totalTokens = 0;
+  let totalRounds = 0;
+  const byModel = new Map();
+
+  for (const round of rounds) {
+    totalRounds += 1;
+    const tokens = Number.isFinite(round.outputTokens) && round.outputTokens > 0 ? round.outputTokens : 0;
+    totalTokens += tokens;
+    const key = typeof round.model === "string" && round.model.trim() ? round.model.trim() : "未知模型";
+    let item = byModel.get(key);
+    if (!item) {
+      item = { model: key, rounds: 0, tokens: 0, tpsSum: 0, tpsCount: 0, ttftSum: 0, ttftCount: 0 };
+      byModel.set(key, item);
+    }
+    item.rounds += 1;
+    item.tokens += tokens;
+    if (Number.isFinite(round.avgTps)) {
+      item.tpsSum += round.avgTps;
+      item.tpsCount += 1;
+    }
+    if (Number.isFinite(round.ttftMs)) {
+      item.ttftSum += round.ttftMs;
+      item.ttftCount += 1;
+    }
+  }
+
+  const models = [...byModel.values()]
+    .map((m) => ({
+      model: m.model,
+      rounds: m.rounds,
+      tokens: m.tokens,
+      share: totalTokens > 0 ? m.tokens / totalTokens : 0,
+      avgTps: m.tpsCount > 0 ? m.tpsSum / m.tpsCount : null,
+      avgTtftMs: m.ttftCount > 0 ? m.ttftSum / m.ttftCount : null,
+    }))
+    .sort((a, b) => b.tokens - a.tokens || b.rounds - a.rounds || a.model.localeCompare(b.model));
+
+  return { totalTokens, totalRounds, models };
+}
+
+function listRecentAllRounds(limit) {
+  const all = [];
+  for (const [sessionId, session] of Object.entries(store.sessions)) {
+    for (const round of session?.rounds ?? []) {
+      all.push({ ...toPublicRound(round), sessionId });
+    }
+  }
+  all.sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+  return all.slice(0, limit);
+}
+
+function getStats(requestedSessionId, requestedLimit = DEFAULT_HISTORY_LIMIT) {
+  const historyLimit = Number.isFinite(requestedLimit)
+    ? Math.min(MAX_ROUNDS_PER_SESSION, Math.max(0, Math.floor(requestedLimit)))
+    : DEFAULT_HISTORY_LIMIT;
+  const globalSummary = summarizeAllSessions();
+  const all = {
+    total: { tokens: globalSummary.totalTokens, rounds: globalSummary.totalRounds },
+    models: globalSummary.models,
+    history: listRecentAllRounds(GLOBAL_HISTORY_LIMIT),
+    totalRounds: globalSummary.totalRounds,
+    shownRounds: Math.min(GLOBAL_HISTORY_LIMIT, globalSummary.totalRounds),
+  };
+
   const sessionId = requestedSessionId || findFallbackSessionId();
   if (!sessionId) {
     return {
       ok: true,
       sessionId: null,
       latest: null,
-      history: [],
-      totalRounds: 0,
-      sessionTotal: { tokens: 0, rounds: 0 },
-      global: summarizeAllSessions(),
+      current: {
+        total: { tokens: 0, rounds: 0 },
+        models: [],
+        history: [],
+        totalRounds: 0,
+        loadedRounds: 0,
+        hasMore: false,
+        limit: historyLimit,
+      },
+      all,
     };
   }
 
   const current = currentBySession.get(sessionId);
   const rounds = [...(store.sessions[sessionId]?.rounds ?? [])].reverse();
-  const history = rounds.map(toPublicRound);
-  const sessionTotal = {
-    tokens: rounds.reduce((sum, r) => sum + (Number.isFinite(r.outputTokens) && r.outputTokens > 0 ? r.outputTokens : 0), 0),
-    rounds: rounds.length,
-  };
+  const summary = summarizeRounds(rounds);
+  const history = rounds.slice(0, historyLimit).map(toPublicRound);
 
   let latest = null;
   if (current) {
@@ -354,17 +423,23 @@ function getStats(requestedSessionId) {
       finishedAt: null,
     };
   } else if (rounds.length > 0) {
-    latest = { live: false, ...history[0] };
+    latest = { live: false, ...toPublicRound(rounds[0]) };
   }
 
   return {
     ok: true,
     sessionId,
     latest,
-    history,
-    totalRounds: rounds.length,
-    sessionTotal,
-    global: summarizeAllSessions(),
+    current: {
+      total: { tokens: summary.totalTokens, rounds: summary.totalRounds },
+      models: summary.models,
+      history,
+      totalRounds: rounds.length,
+      loadedRounds: history.length,
+      hasMore: history.length < rounds.length,
+      limit: historyLimit,
+    },
+    all,
   };
 }
 
@@ -390,9 +465,14 @@ export async function activate(ctx) {
     },
     tools: {
       get_stats: {
-        description: "Return recent token speed statistics for the current session.",
-        inputSchema: { type: "object", properties: {} },
-        run(_args, call) {
+        description: "Return token speed and token usage statistics for the current session and all sessions.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            currentLimit: { type: "integer", minimum: 1, maximum: 500 },
+          },
+        },
+        run(args, call) {
           const view = call?.view && typeof call.view === "object" ? call.view : call;
           const scope = view?.scope;
           const sessionId =
@@ -401,7 +481,8 @@ export async function activate(ctx) {
               : typeof view?.sessionId === "string"
                 ? view.sessionId
                 : null;
-          return getStats(sessionId);
+          const limit = Number.isFinite(args?.currentLimit) ? args.currentLimit : DEFAULT_HISTORY_LIMIT;
+          return getStats(sessionId, limit);
         },
       },
     },

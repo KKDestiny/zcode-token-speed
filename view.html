@@ -144,9 +144,7 @@
       padding-top: 10px;
       border-top: 1px solid var(--border);
     }
-    .meta-item {
-      min-width: 0;
-    }
+    .meta-item { min-width: 0; }
     .meta-label {
       display: block;
       color: var(--fg-3);
@@ -173,6 +171,59 @@
       font-size: 12px;
     }
     .empty[hidden] { display: none; }
+    .divider {
+      border: 0;
+      border-top: 1px solid var(--divider);
+      margin: 16px 0 12px;
+    }
+    .tabs {
+      display: inline-flex;
+      gap: 2px;
+      padding: 3px;
+      margin-bottom: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-2);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      line-height: 1.3;
+    }
+    .tab:hover { color: var(--fg); }
+    .tab[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--fg);
+      font-weight: 600;
+      border-color: var(--border);
+      box-shadow: var(--shadow);
+    }
+    .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .tab-panel[hidden] { display: none; }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--fg-2);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .section-count {
+      color: var(--fg-3);
+      font-weight: 400;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
     .summary-grid {
       display: grid;
       grid-template-columns: 1.25fr 1fr;
@@ -186,9 +237,7 @@
       padding: 10px 12px;
       box-shadow: var(--shadow);
     }
-    .summary-card.primary {
-      background: var(--surface-2);
-    }
+    .summary-card.primary { background: var(--surface-2); }
     .summary-label {
       display: block;
       color: var(--fg-3);
@@ -237,13 +286,8 @@
       border: 1px solid var(--border);
       border-radius: 9px;
     }
-    .model-row.total {
-      background: var(--surface-2);
-    }
-    .model-main {
-      min-width: 0;
-      flex: 1;
-    }
+    .model-row.total { background: var(--surface-2); }
+    .model-main { min-width: 0; flex: 1; }
     .model-name {
       display: block;
       color: var(--fg);
@@ -268,11 +312,7 @@
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
-    .model-tokens span {
-      color: var(--fg-3);
-      font-size: 10px;
-      font-weight: 400;
-    }
+    .model-tokens span { color: var(--fg-3); font-size: 10px; font-weight: 400; }
     .model-empty {
       padding: 12px 10px;
       color: var(--fg-3);
@@ -280,27 +320,6 @@
       text-align: center;
       border: 1px dashed var(--border);
       border-radius: 9px;
-    }
-    .divider {
-      border: 0;
-      border-top: 1px solid var(--divider);
-      margin: 16px 0 12px;
-    }
-    .section-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-      color: var(--fg-2);
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .section-count {
-      color: var(--fg-3);
-      font-weight: 400;
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
     }
     .history-list {
       display: flex;
@@ -317,9 +336,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
     }
-    .history-left {
-      min-width: 0;
-    }
+    .history-left { min-width: 0; }
     .history-time {
       color: var(--fg-3);
       font-size: 10.5px;
@@ -333,9 +350,7 @@
       line-height: 1.3;
       overflow-wrap: anywhere;
     }
-    .history-cell {
-      min-width: 0;
-    }
+    .history-cell { min-width: 0; }
     .history-cell span {
       display: block;
       color: var(--fg-3);
@@ -365,6 +380,30 @@
       text-align: center;
       border: 1px dashed var(--border);
       border-radius: 9px;
+    }
+    .history-footer {
+      display: flex;
+      justify-content: center;
+      margin-top: 8px;
+    }
+    .load-more {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg-2);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .load-more:hover { background: var(--surface-2); color: var(--fg); }
+    .load-more:disabled { opacity: 0.5; cursor: default; }
+    .end-note {
+      color: var(--fg-3);
+      font-size: 11px;
+      padding: 2px 0;
     }
     .foot {
       margin-top: 14px;
@@ -421,38 +460,81 @@
 
     <hr class="divider" />
 
-    <section class="summary" aria-live="polite">
+    <nav class="tabs" role="tablist" aria-label="统计范围">
+      <button class="tab" type="button" role="tab" id="tab-current" data-tab="current" aria-selected="true" aria-controls="panel-current">当前会话</button>
+      <button class="tab" type="button" role="tab" id="tab-all" data-tab="all" aria-selected="false" aria-controls="panel-all">全部会话</button>
+    </nav>
+
+    <section class="tab-panel" id="panel-current" role="tabpanel" aria-labelledby="tab-current">
       <div class="section-head">
         <span>Token 使用量</span>
-        <span class="section-count" id="summary-scope">全部会话</span>
+        <span class="section-count">当前会话累计</span>
       </div>
       <div class="summary-grid">
         <div class="summary-card primary">
           <span class="summary-label">总输出 Tokens</span>
-          <strong class="summary-value" id="total-tokens">—</strong>
-          <span class="summary-note" id="total-rounds">0 轮</span>
+          <strong class="summary-value" id="current-total-tokens">—</strong>
+          <span class="summary-note" id="current-total-rounds">共 0 轮</span>
         </div>
         <div class="summary-card">
-          <span class="summary-label">当前会话</span>
-          <strong class="summary-value small" id="session-tokens">—</strong>
-          <span class="summary-note" id="session-rounds">0 轮</span>
+          <span class="summary-label">平均每轮</span>
+          <strong class="summary-value small" id="current-avg-tokens">—</strong>
+          <span class="summary-note">Tokens / 轮</span>
         </div>
       </div>
+
       <div class="subhead">
         <span>按模型统计</span>
-        <span class="section-count" id="model-count"></span>
+        <span class="section-count" id="current-model-count"></span>
       </div>
-      <div class="model-list" id="model-list"></div>
+      <div class="model-list" id="current-model-list"></div>
+
+      <hr class="divider" />
+
+      <section class="history">
+        <div class="section-head">
+          <span>最近几轮</span>
+          <span class="section-count" id="current-history-count"></span>
+        </div>
+        <div class="history-list" id="current-history-list"></div>
+        <div class="history-footer" id="current-history-footer"></div>
+      </section>
     </section>
 
-    <hr class="divider" />
-
-    <section class="history">
+    <section class="tab-panel" id="panel-all" role="tabpanel" aria-labelledby="tab-all" hidden>
       <div class="section-head">
-        <span id="history-title">最近几轮</span>
-        <span class="section-count" id="history-count"></span>
+        <span>Token 使用量</span>
+        <span class="section-count">全部会话累计</span>
       </div>
-      <div class="history-list" id="history-list"></div>
+      <div class="summary-grid">
+        <div class="summary-card primary">
+          <span class="summary-label">总输出 Tokens</span>
+          <strong class="summary-value" id="all-total-tokens">—</strong>
+          <span class="summary-note" id="all-total-rounds">共 0 轮</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">平均每轮</span>
+          <strong class="summary-value small" id="all-avg-tokens">—</strong>
+          <span class="summary-note">Tokens / 轮</span>
+        </div>
+      </div>
+
+      <div class="subhead">
+        <span>按模型统计</span>
+        <span class="section-count" id="all-model-count"></span>
+      </div>
+      <div class="model-list" id="all-model-list"></div>
+
+      <hr class="divider" />
+
+      <section class="history">
+        <div class="section-head">
+          <span>最近几轮</span>
+          <span class="section-count" id="all-history-count"></span>
+        </div>
+        <div class="history-list" id="all-history-list"></div>
+        <div class="history-footer" id="all-history-footer"></div>
+      </section>
     </section>
 
     <footer class="foot">
@@ -463,11 +545,20 @@
 
   <script>
     (() => {
+      const PAGE_SIZE = 20;
+      const MAX_LIMIT = 500;
       const pending = new Map();
       let nextId = 1;
       let connected = false;
       let polling = false;
+      let refreshQueued = false;
       let lastPayloadKey = "";
+      const ui = {
+        activeTab: "current",
+        currentLimit: PAGE_SIZE,
+        loadingMore: false,
+        data: null,
+      };
 
       const $ = (id) => document.getElementById(id);
 
@@ -505,7 +596,6 @@
         }
 
         if (message.id !== undefined && message.id !== null && typeof message.method === "string") {
-          // Host request; acknowledge harmless requests such as teardown checks.
           post({ jsonrpc: "2.0", id: message.id, result: {} });
         }
       });
@@ -580,24 +670,11 @@
         setText("latest-model", latest.model || "未知模型", !latest.model);
       }
 
-      function renderSummary(data) {
-        const global = data.global || { totalTokens: 0, totalRounds: 0, models: [] };
-        const session = data.sessionTotal || { tokens: 0, rounds: 0 };
-        const totalTokens = Number.isFinite(global.totalTokens) ? global.totalTokens : 0;
-        const totalRounds = Number.isFinite(global.totalRounds) ? global.totalRounds : 0;
-        const sessionTokens = Number.isFinite(session.tokens) ? session.tokens : 0;
-        const sessionRounds = Number.isFinite(session.rounds) ? session.rounds : 0;
-
-        setText("total-tokens", formatTokens(totalTokens));
-        setText("total-rounds", totalRounds + " 轮 · 全部会话累计");
-        setText("session-tokens", formatTokens(sessionTokens));
-        setText("session-rounds", sessionRounds + " 轮 · 当前会话");
-
-        const list = $("model-list");
+      function renderModelList(prefix, models, totalTokens, totalRounds) {
+        const list = $(prefix + "-model-list");
         if (!list) return;
         list.replaceChildren();
-        const models = Array.isArray(global.models) ? global.models : [];
-        const count = $("model-count");
+        const count = $(prefix + "-model-count");
         if (count) count.textContent = models.length ? models.length + " 个模型" : "";
 
         if (!models.length) {
@@ -660,12 +737,10 @@
         list.appendChild(total);
       }
 
-      function renderHistory(history) {
-        const list = $("history-list");
+      function renderHistoryList(prefix, history) {
+        const list = $(prefix + "-history-list");
         if (!list) return;
         list.replaceChildren();
-        const count = $("history-count");
-        if (count) count.textContent = history.length ? history.length + " 轮" : "";
 
         if (!history.length) {
           const empty = document.createElement("div");
@@ -715,40 +790,141 @@
         }
       }
 
+      function renderHistoryFooter(prefix, mode, scope) {
+        const footer = $(prefix + "-history-footer");
+        if (!footer) return;
+        footer.replaceChildren();
+
+        const totalRounds = Number.isFinite(scope.totalRounds) ? scope.totalRounds : 0;
+        const history = Array.isArray(scope.history) ? scope.history : [];
+        if (totalRounds <= 0) return;
+
+        if (mode === "current") {
+          if (scope.hasMore) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "load-more";
+            const remaining = Math.max(0, totalRounds - history.length);
+            btn.textContent = "加载更多（再加载 " + Math.min(PAGE_SIZE, remaining) + " 轮）";
+            btn.disabled = ui.loadingMore;
+            btn.addEventListener("click", loadMoreCurrent);
+            footer.appendChild(btn);
+          } else {
+            const note = document.createElement("span");
+            note.className = "end-note";
+            note.textContent = "已经到底了 · 共 " + totalRounds + " 轮";
+            footer.appendChild(note);
+          }
+          return;
+        }
+
+        const note = document.createElement("span");
+        note.className = "end-note";
+        if (totalRounds > history.length) {
+          note.textContent = "仅展示最近 " + history.length + " 轮（全部会话共 " + totalRounds + " 轮）";
+        } else {
+          note.textContent = "已经到底了 · 共 " + totalRounds + " 轮";
+        }
+        footer.appendChild(note);
+      }
+
+      function renderScope(prefix, mode, scope) {
+        const total = scope.total || { tokens: 0, rounds: 0 };
+        const totalTokens = Number.isFinite(total.tokens) ? total.tokens : 0;
+        const totalRounds = Number.isFinite(total.rounds) ? total.rounds : 0;
+
+        setText(prefix + "-total-tokens", formatTokens(totalTokens));
+        setText(prefix + "-total-rounds", "共 " + totalRounds + " 轮");
+        setText(
+          prefix + "-avg-tokens",
+          totalRounds > 0 ? formatTokens(Math.round(totalTokens / totalRounds)) : "—"
+        );
+
+        const models = Array.isArray(scope.models) ? scope.models : [];
+        renderModelList(prefix, models, totalTokens, totalRounds);
+
+        const history = Array.isArray(scope.history) ? scope.history : [];
+        const historyCount = $(prefix + "-history-count");
+        if (historyCount) {
+          const allTotal = Number.isFinite(scope.totalRounds) ? scope.totalRounds : totalRounds;
+          historyCount.textContent = allTotal > 0 ? "已显示 " + history.length + " / " + allTotal + " 轮" : "";
+        }
+
+        renderHistoryList(prefix, history);
+        renderHistoryFooter(prefix, mode, scope);
+      }
+
       function render(data) {
         if (!data || !data.ok) return;
         renderLatest(data.latest || null);
-        renderSummary(data);
-        renderHistory(Array.isArray(data.history) ? data.history : []);
+        renderScope("current", "current", data.current || {});
+        renderScope("all", "all", data.all || {});
 
         const subtitle = $("subtitle");
         if (subtitle) {
-          const total = Number.isFinite(data.totalRounds) ? data.totalRounds : 0;
+          const currentTotal = Number.isFinite(data.current?.total?.rounds) ? data.current.total.rounds : 0;
           const latestLive = !!(data.latest && data.latest.live);
           subtitle.textContent = data.sessionId
             ? latestLive
               ? "当前会话 · 本轮生成中"
-              : total > 0
-                ? "当前会话 · 已记录 " + total + " 轮"
+              : currentTotal > 0
+                ? "当前会话 · 已记录 " + currentTotal + " 轮"
                 : "当前会话 · 暂无记录"
             : "最近几轮模型输出统计";
         }
       }
 
+      function setActiveTab(tab) {
+        if (tab !== "current" && tab !== "all") return;
+        ui.activeTab = tab;
+        for (const btn of document.querySelectorAll("[data-tab]")) {
+          const active = btn.dataset.tab === tab;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-selected", active ? "true" : "false");
+        }
+        for (const name of ["current", "all"]) {
+          const panel = $("panel-" + name);
+          if (panel) panel.hidden = name !== tab;
+        }
+      }
+
+      async function loadMoreCurrent() {
+        if (ui.loadingMore) return;
+        ui.loadingMore = true;
+        ui.currentLimit = Math.min(MAX_LIMIT, ui.currentLimit + PAGE_SIZE);
+        if (ui.data) renderScope("current", "current", ui.data.current || {});
+        await refresh();
+        ui.loadingMore = false;
+        if (ui.data) renderScope("current", "current", ui.data.current || {});
+      }
+
       async function refresh() {
-        if (!connected || polling) return;
+        if (!connected) return;
+        if (polling) {
+          refreshQueued = true;
+          return;
+        }
         polling = true;
         try {
-          const res = await request("tools/call", { name: "get_stats", arguments: {} });
+          const res = await request("tools/call", {
+            name: "get_stats",
+            arguments: { currentLimit: ui.currentLimit },
+          });
           if (res && res.isError) {
             throw new Error((res.content && res.content[0] && res.content[0].text) || "读取失败");
           }
           const data = res && res.structuredContent
             ? res.structuredContent
             : JSON.parse((res && res.content && res.content[0] && res.content[0].text) || "null");
-          const key = JSON.stringify(data);
+          const key = JSON.stringify({
+            sessionId: data?.sessionId,
+            latest: data?.latest,
+            current: data?.current,
+            all: data?.all,
+          });
           if (key !== lastPayloadKey) {
             lastPayloadKey = key;
+            ui.data = data;
             render(data);
           }
           const err = $("error-text");
@@ -762,7 +938,18 @@
           if (foot) foot.textContent = "读取失败，重试中…";
         } finally {
           polling = false;
+          if (refreshQueued) {
+            refreshQueued = false;
+            refresh();
+          }
         }
+      }
+
+      function bindTabs() {
+        for (const btn of document.querySelectorAll("[data-tab]")) {
+          btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
+        }
+        setActiveTab(ui.activeTab);
       }
 
       async function boot() {
@@ -783,6 +970,7 @@
           }
           notify("ui/notifications/initialized", {});
           connected = true;
+          bindTabs();
           await refresh();
           setInterval(refresh, 800);
         } catch (error) {

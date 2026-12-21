@@ -9,15 +9,18 @@
 - 没有生成时：显示 `—`，不残留上一轮速度
 - 点击状态项：打开「输出速度」扩展视图页面
   - 顶部：最近一轮的平均输出速度、首 Token 耗时、输出 Tokens、模型（进行中时显示当前这一轮）
-  - 分割线以下：
-    - **Token 使用量汇总**：全部会话累计输出 Tokens、当前会话输出 Tokens、全部轮次
-    - **按模型统计**：按模型分组显示总输出 Tokens、轮次数、Tokens 占比、平均速度、平均首 Token，并附带「合计」汇总行
-    - **最近几轮**：每轮的时间、模型、平均输出速度、首 Token、输出 Tokens
+  - 分割线下方提供两个 Tab：**当前会话** / **全部会话**（默认当前会话）
+    - 每个 Tab 分别展示该范围的：
+      - **Token 使用量**：总输出 Tokens、累计轮次、平均每轮 Tokens
+      - **按模型统计**：模型、轮次、Tokens 占比、平均速度、平均首 Token，并带「合计」汇总行
+      - **最近几轮**：每轮时间、模型、平均速度、首 Token、输出 Tokens
+    - 当前会话的「最近几轮」默认显示 20 轮，可点击「加载更多」每次再加载 20 轮，直到全部加载完显示「已经到底了」
+    - 全部会话的「最近几轮」最多展示最近 20 轮
   - 页面每 800ms 刷新一次
 - 历史数据按 `sessionId` 分别保存在扩展自己的 dataPath 目录：
   - 持久化文件：`<plugin dataPath>/stats.json`
   - 当前本机位置：`~/.zcode/cli/plugins/data/token-speed@inline/stats.json`
-  - 每个会话保留最近 50 轮，最多保留 200 个会话
+  - 每个会话保留最近 500 轮明细，最多保留 200 个会话
   - 另存一份不随明细裁剪的累计统计 `usage`：总输出 Tokens、总轮次、按模型累计（轮次、Tokens、速度/首 Token 平均）
   - 每轮记录：`requestId`、平均速度、首 Token、输出 Tokens、模型、provider、完成时间
   - 说明：当前 ZCode 扩展 API 的 `models.onDidGenerate` 只提供输出 Tokens（`outputTokens`），拿不到输入 Tokens / 缓存 Tokens，因此页面统计的是「输出 Tokens」；汇总也按这个口径计算
