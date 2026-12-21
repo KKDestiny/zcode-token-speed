@@ -79,3 +79,7 @@ ZCode 通过 `~/.zcode/cli/config.json` 的 `plugins.dirs` 加载本地扩展目
 - `engines.zcode` 版本不匹配时，host 日志会显示实际提供的扩展 API 版本
 - 视图页面连接失败时：检查日志里是否有 `extension-view prepared` / `extension-view page initialized`
 - 修改 `~/.zcode/cli/config.json` 前建议先备份
+
+## License
+
+[MIT](./LICENSE)

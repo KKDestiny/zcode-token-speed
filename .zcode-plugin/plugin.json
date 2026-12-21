@@ -3,8 +3,9 @@
   "version": "0.2.0",
   "description": "Show live output token speed in the composer status row and keep recent round statistics.",
   "author": {
-    "name": "local"
+    "name": "linxiaozhou.com"
   },
+  "license": "MIT",
   "extension": {
     "engines": {
       "zcode": "^1.4.0"
