@@ -393,8 +393,14 @@ export async function activate(ctx) {
         description: "Return recent token speed statistics for the current session.",
         inputSchema: { type: "object", properties: {} },
         run(_args, call) {
-          const scope = call?.scope;
-          const sessionId = scope?.kind === "session" && typeof scope.sessionId === "string" ? scope.sessionId : null;
+          const view = call?.view && typeof call.view === "object" ? call.view : call;
+          const scope = view?.scope;
+          const sessionId =
+            scope?.kind === "session" && typeof scope.sessionId === "string"
+              ? scope.sessionId
+              : typeof view?.sessionId === "string"
+                ? view.sessionId
+                : null;
           return getStats(sessionId);
         },
       },
