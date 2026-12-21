@@ -1,7 +1,7 @@
 {
   "name": "token-speed",
-  "version": "0.1.0",
-  "description": "Show live output token speed in the composer status row.",
+  "version": "0.2.0",
+  "description": "Show live output token speed in the composer status row and keep recent round statistics.",
   "author": {
     "name": "local"
   },
@@ -16,8 +16,15 @@
     "contributes": {
       "commands": [
         {
-          "id": "noop",
-          "title": "Token Speed"
+          "id": "open-history",
+          "title": "查看输出速度统计"
+        }
+      ],
+      "views": [
+        {
+          "id": "history",
+          "title": "输出速度",
+          "icon": "gauge"
         }
       ]
     }
@@ -26,10 +33,11 @@
     "composer.status": [
       {
         "id": "tps",
+        "icon": "gauge",
+        "order": 100,
         "target": {
-          "command": "noop"
-        },
-        "order": 100
+          "command": "open-history"
+        }
       }
     ]
   }

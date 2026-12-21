@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>输出速度</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --surface-2: #f5f5f4;
+      --fg: #1c1917;
+      --fg-2: #57534e;
+      --fg-3: #78716c;
+      --border: #e7e5e4;
+      --divider: #e7e5e4;
+      --accent: #0f766e;
+      --accent-soft: rgba(15, 118, 110, 0.1);
+      --live: #0f766e;
+      --live-soft: rgba(15, 118, 110, 0.12);
+      --shadow: 0 1px 2px rgba(28, 25, 23, 0.05);
+    }
+    :root[data-theme="dark"] {
+      --bg: #18181b;
+      --surface: #202023;
+      --surface-2: #27272a;
+      --fg: #f4f4f5;
+      --fg-2: #d4d4d8;
+      --fg-3: #a1a1aa;
+      --border: #34343a;
+      --divider: #34343a;
+      --accent: #5eead4;
+      --accent-soft: rgba(94, 234, 212, 0.1);
+      --live: #5eead4;
+      --live-soft: rgba(94, 234, 212, 0.12);
+      --shadow: none;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      padding: 16px 16px 22px;
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    .head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .head h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .sub {
+      margin: 2px 0 0;
+      color: var(--fg-3);
+      font-size: 11px;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--live-soft);
+      color: var(--live);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .live-pill[hidden] { display: none; }
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .latest {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 14px 13px;
+      box-shadow: var(--shadow);
+    }
+    .latest-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--fg-2);
+      font-size: 12px;
+    }
+    .status-tag {
+      font-size: 11px;
+      color: var(--fg-3);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 7px;
+    }
+    .status-tag.live {
+      color: var(--live);
+      border-color: transparent;
+      background: var(--live-soft);
+    }
+    .status-tag[hidden] { display: none; }
+    .metric {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-top: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric-value {
+      font-size: 32px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      color: var(--fg);
+    }
+    .metric-unit {
+      font-size: 13px;
+      color: var(--fg-2);
+      font-weight: 500;
+    }
+    .meta-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-item {
+      min-width: 0;
+    }
+    .meta-label {
+      display: block;
+      color: var(--fg-3);
+      font-size: 11px;
+    }
+    .meta-value {
+      display: block;
+      margin-top: 2px;
+      color: var(--fg);
+      font-size: 15px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .meta-value.muted { color: var(--fg-3); font-weight: 500; }
+    .meta-value.model {
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.35;
+    }
+    .empty {
+      margin-top: 8px;
+      color: var(--fg-3);
+      font-size: 12px;
+    }
+    .empty[hidden] { display: none; }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 8px;
+    }
+    .summary-card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+    }
+    .summary-card.primary {
+      background: var(--surface-2);
+    }
+    .summary-label {
+      display: block;
+      color: var(--fg-3);
+      font-size: 11px;
+    }
+    .summary-value {
+      display: block;
+      margin-top: 4px;
+      color: var(--fg);
+      font-size: 24px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .summary-value.small { font-size: 18px; }
+    .summary-note {
+      display: block;
+      margin-top: 2px;
+      color: var(--fg-3);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .subhead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 12px 0 6px;
+      color: var(--fg-2);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .model-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .model-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+    }
+    .model-row.total {
+      background: var(--surface-2);
+    }
+    .model-main {
+      min-width: 0;
+      flex: 1;
+    }
+    .model-name {
+      display: block;
+      color: var(--fg);
+      font-size: 12px;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .model-meta {
+      display: block;
+      margin-top: 1px;
+      color: var(--fg-3);
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .model-tokens {
+      flex: none;
+      text-align: right;
+      color: var(--fg);
+      font-size: 13px;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .model-tokens span {
+      color: var(--fg-3);
+      font-size: 10px;
+      font-weight: 400;
+    }
+    .model-empty {
+      padding: 12px 10px;
+      color: var(--fg-3);
+      font-size: 12px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 9px;
+    }
+    .divider {
+      border: 0;
+      border-top: 1px solid var(--divider);
+      margin: 16px 0 12px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--fg-2);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .section-count {
+      color: var(--fg-3);
+      font-weight: 400;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .history-row {
+      display: grid;
+      grid-template-columns: minmax(88px, 1.15fr) minmax(0, 1fr) minmax(0, 0.9fr);
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .history-left {
+      min-width: 0;
+    }
+    .history-time {
+      color: var(--fg-3);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .history-model {
+      margin-top: 1px;
+      color: var(--fg-2);
+      font-size: 10px;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    .history-cell {
+      min-width: 0;
+    }
+    .history-cell span {
+      display: block;
+      color: var(--fg-3);
+      font-size: 10px;
+      line-height: 1.2;
+    }
+    .history-cell strong {
+      display: block;
+      color: var(--fg);
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .history-tokens {
+      display: block;
+      margin-top: 1px;
+      color: var(--fg-3);
+      font-size: 9.5px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .history-empty {
+      padding: 12px 10px;
+      color: var(--fg-3);
+      font-size: 12px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 9px;
+    }
+    .foot {
+      margin-top: 14px;
+      color: var(--fg-3);
+      font-size: 10.5px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+    }
+    .error {
+      color: #b91c1c;
+      font-size: 11.5px;
+      word-break: break-word;
+    }
+    :root[data-theme="dark"] .error { color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="head">
+      <div>
+        <h1>输出速度</h1>
+        <p class="sub" id="subtitle">最近几轮模型输出统计</p>
+      </div>
+      <span class="live-pill" id="live-pill" hidden><span class="live-dot"></span>正在生成</span>
+    </header>
+
+    <section class="latest" aria-live="polite">
+      <div class="latest-top">
+        <span id="latest-label">最近一轮</span>
+        <span class="status-tag" id="latest-status" hidden>已完成</span>
+      </div>
+      <div class="metric">
+        <span class="metric-value" id="latest-tps">—</span>
+        <span class="metric-unit">tok/s</span>
+      </div>
+      <div class="empty" id="latest-empty" hidden>暂无生成记录</div>
+      <div class="meta-row">
+        <div class="meta-item">
+          <span class="meta-label">首 Token</span>
+          <strong class="meta-value muted" id="latest-ttft">—</strong>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">输出 Tokens</span>
+          <strong class="meta-value muted" id="latest-tokens">—</strong>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">模型</span>
+          <strong class="meta-value muted model" id="latest-model">—</strong>
+        </div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <section class="summary" aria-live="polite">
+      <div class="section-head">
+        <span>Token 使用量</span>
+        <span class="section-count" id="summary-scope">全部会话</span>
+      </div>
+      <div class="summary-grid">
+        <div class="summary-card primary">
+          <span class="summary-label">总输出 Tokens</span>
+          <strong class="summary-value" id="total-tokens">—</strong>
+          <span class="summary-note" id="total-rounds">0 轮</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">当前会话</span>
+          <strong class="summary-value small" id="session-tokens">—</strong>
+          <span class="summary-note" id="session-rounds">0 轮</span>
+        </div>
+      </div>
+      <div class="subhead">
+        <span>按模型统计</span>
+        <span class="section-count" id="model-count"></span>
+      </div>
+      <div class="model-list" id="model-list"></div>
+    </section>
+
+    <hr class="divider" />
+
+    <section class="history">
+      <div class="section-head">
+        <span id="history-title">最近几轮</span>
+        <span class="section-count" id="history-count"></span>
+      </div>
+      <div class="history-list" id="history-list"></div>
+    </section>
+
+    <footer class="foot">
+      <span id="foot-state">正在连接 ZCode…</span>
+      <span class="error" id="error-text"></span>
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      const pending = new Map();
+      let nextId = 1;
+      let connected = false;
+      let polling = false;
+      let lastPayloadKey = "";
+
+      const $ = (id) => document.getElementById(id);
+
+      function post(message) {
+        window.parent.postMessage(message, "*");
+      }
+
+      function request(method, params) {
+        return new Promise((resolve, reject) => {
+          const id = nextId++;
+          pending.set(id, { resolve, reject });
+          post({ jsonrpc: "2.0", id, method, params });
+        });
+      }
+
+      function notify(method, params) {
+        post({ jsonrpc: "2.0", method, params });
+      }
+
+      window.addEventListener("message", (event) => {
+        if (event.source !== window.parent) return;
+        const message = event.data;
+        if (!message || message.jsonrpc !== "2.0") return;
+
+        if (message.id !== undefined && message.id !== null && ("result" in message || "error" in message)) {
+          const entry = pending.get(message.id);
+          if (!entry) return;
+          pending.delete(message.id);
+          if (message.error) {
+            entry.reject(new Error(message.error.message || "请求失败"));
+          } else {
+            entry.resolve(message.result);
+          }
+          return;
+        }
+
+        if (message.id !== undefined && message.id !== null && typeof message.method === "string") {
+          // Host request; acknowledge harmless requests such as teardown checks.
+          post({ jsonrpc: "2.0", id: message.id, result: {} });
+        }
+      });
+
+      function formatTps(value) {
+        if (!Number.isFinite(value) || value < 0) return "—";
+        return value.toFixed(1);
+      }
+
+      function formatTtft(value) {
+        if (!Number.isFinite(value) || value < 0) return "—";
+        if (value < 1000) return Math.round(value) + " ms";
+        return (value / 1000).toFixed(2) + " s";
+      }
+
+      function formatTokens(value) {
+        if (!Number.isFinite(value) || value < 0) return "—";
+        return new Intl.NumberFormat("zh-CN").format(value);
+      }
+
+      function formatTime(timestamp) {
+        if (!Number.isFinite(timestamp)) return "—";
+        try {
+          return new Date(timestamp).toLocaleTimeString("zh-CN", {
+            hour12: false,
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          });
+        } catch {
+          return "—";
+        }
+      }
+
+      function setText(id, text, muted) {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = text;
+        if (muted !== undefined) el.classList.toggle("muted", muted);
+      }
+
+      function renderLatest(latest) {
+        const live = !!(latest && latest.live);
+        const pill = $("live-pill");
+        if (pill) pill.hidden = !live;
+
+        const status = $("latest-status");
+        if (status) {
+          status.hidden = !latest;
+          status.textContent = live ? "进行中" : "已完成";
+          status.classList.toggle("live", live);
+        }
+
+        const empty = $("latest-empty");
+        if (!latest) {
+          setText("latest-tps", "—");
+          setText("latest-ttft", "—", true);
+          setText("latest-tokens", "—", true);
+          setText("latest-model", "—", true);
+          if (empty) empty.hidden = false;
+          return;
+        }
+
+        if (empty) empty.hidden = true;
+        setText("latest-tps", formatTps(latest.avgTps));
+        setText("latest-ttft", formatTtft(latest.ttftMs), !Number.isFinite(latest.ttftMs));
+        setText(
+          "latest-tokens",
+          formatTokens(latest.outputTokens),
+          !Number.isFinite(latest.outputTokens)
+        );
+        setText("latest-model", latest.model || "未知模型", !latest.model);
+      }
+
+      function renderSummary(data) {
+        const global = data.global || { totalTokens: 0, totalRounds: 0, models: [] };
+        const session = data.sessionTotal || { tokens: 0, rounds: 0 };
+        const totalTokens = Number.isFinite(global.totalTokens) ? global.totalTokens : 0;
+        const totalRounds = Number.isFinite(global.totalRounds) ? global.totalRounds : 0;
+        const sessionTokens = Number.isFinite(session.tokens) ? session.tokens : 0;
+        const sessionRounds = Number.isFinite(session.rounds) ? session.rounds : 0;
+
+        setText("total-tokens", formatTokens(totalTokens));
+        setText("total-rounds", totalRounds + " 轮 · 全部会话累计");
+        setText("session-tokens", formatTokens(sessionTokens));
+        setText("session-rounds", sessionRounds + " 轮 · 当前会话");
+
+        const list = $("model-list");
+        if (!list) return;
+        list.replaceChildren();
+        const models = Array.isArray(global.models) ? global.models : [];
+        const count = $("model-count");
+        if (count) count.textContent = models.length ? models.length + " 个模型" : "";
+
+        if (!models.length) {
+          const empty = document.createElement("div");
+          empty.className = "model-empty";
+          empty.textContent = "暂无模型使用记录";
+          list.appendChild(empty);
+          return;
+        }
+
+        for (const item of models) {
+          const row = document.createElement("div");
+          row.className = "model-row";
+
+          const main = document.createElement("div");
+          main.className = "model-main";
+          const name = document.createElement("span");
+          name.className = "model-name";
+          name.textContent = item.model || "未知模型";
+          const meta = document.createElement("span");
+          meta.className = "model-meta";
+          const bits = [
+            (Number.isFinite(item.rounds) ? item.rounds : 0) + " 轮",
+            Number.isFinite(item.share) ? (item.share * 100).toFixed(1) + "%" : "—",
+          ];
+          if (Number.isFinite(item.avgTps)) bits.push("均速 " + formatTps(item.avgTps) + " tok/s");
+          if (Number.isFinite(item.avgTtftMs)) bits.push("首 Token " + formatTtft(item.avgTtftMs));
+          meta.textContent = bits.join(" · ");
+          main.append(name, meta);
+
+          const tokens = document.createElement("div");
+          tokens.className = "model-tokens";
+          tokens.textContent = formatTokens(item.tokens);
+          const unit = document.createElement("span");
+          unit.textContent = " tok";
+          tokens.appendChild(unit);
+
+          row.append(main, tokens);
+          list.appendChild(row);
+        }
+
+        const total = document.createElement("div");
+        total.className = "model-row total";
+        const totalMain = document.createElement("div");
+        totalMain.className = "model-main";
+        const totalName = document.createElement("span");
+        totalName.className = "model-name";
+        totalName.textContent = "合计";
+        const totalMeta = document.createElement("span");
+        totalMeta.className = "model-meta";
+        totalMeta.textContent = totalRounds + " 轮 · 全部模型汇总";
+        totalMain.append(totalName, totalMeta);
+        const totalTokensEl = document.createElement("div");
+        totalTokensEl.className = "model-tokens";
+        totalTokensEl.textContent = formatTokens(totalTokens);
+        const totalUnit = document.createElement("span");
+        totalUnit.textContent = " tok";
+        totalTokensEl.appendChild(totalUnit);
+        total.append(totalMain, totalTokensEl);
+        list.appendChild(total);
+      }
+
+      function renderHistory(history) {
+        const list = $("history-list");
+        if (!list) return;
+        list.replaceChildren();
+        const count = $("history-count");
+        if (count) count.textContent = history.length ? history.length + " 轮" : "";
+
+        if (!history.length) {
+          const empty = document.createElement("div");
+          empty.className = "history-empty";
+          empty.textContent = "暂无生成记录";
+          list.appendChild(empty);
+          return;
+        }
+
+        for (const item of history) {
+          const row = document.createElement("div");
+          row.className = "history-row";
+
+          const left = document.createElement("div");
+          left.className = "history-left";
+          const time = document.createElement("div");
+          time.className = "history-time";
+          time.textContent = formatTime(item.finishedAt);
+          const model = document.createElement("div");
+          model.className = "history-model";
+          model.textContent = item.model || "未知模型";
+          left.append(time, model);
+
+          const speed = document.createElement("div");
+          speed.className = "history-cell";
+          const speedLabel = document.createElement("span");
+          speedLabel.textContent = "平均速度";
+          const speedValue = document.createElement("strong");
+          speedValue.textContent = formatTps(item.avgTps) + " tok/s";
+          const speedTokens = document.createElement("span");
+          speedTokens.className = "history-tokens";
+          speedTokens.textContent = Number.isFinite(item.outputTokens)
+            ? formatTokens(item.outputTokens) + " tokens"
+            : "— tokens";
+          speed.append(speedLabel, speedValue, speedTokens);
+
+          const ttft = document.createElement("div");
+          ttft.className = "history-cell";
+          const ttftLabel = document.createElement("span");
+          ttftLabel.textContent = "首 Token";
+          const ttftValue = document.createElement("strong");
+          ttftValue.textContent = formatTtft(item.ttftMs);
+          ttft.append(ttftLabel, ttftValue);
+
+          row.append(left, speed, ttft);
+          list.appendChild(row);
+        }
+      }
+
+      function render(data) {
+        if (!data || !data.ok) return;
+        renderLatest(data.latest || null);
+        renderSummary(data);
+        renderHistory(Array.isArray(data.history) ? data.history : []);
+
+        const subtitle = $("subtitle");
+        if (subtitle) {
+          const total = Number.isFinite(data.totalRounds) ? data.totalRounds : 0;
+          const latestLive = !!(data.latest && data.latest.live);
+          subtitle.textContent = data.sessionId
+            ? latestLive
+              ? "当前会话 · 本轮生成中"
+              : total > 0
+                ? "当前会话 · 已记录 " + total + " 轮"
+                : "当前会话 · 暂无记录"
+            : "最近几轮模型输出统计";
+        }
+      }
+
+      async function refresh() {
+        if (!connected || polling) return;
+        polling = true;
+        try {
+          const res = await request("tools/call", { name: "get_stats", arguments: {} });
+          if (res && res.isError) {
+            throw new Error((res.content && res.content[0] && res.content[0].text) || "读取失败");
+          }
+          const data = res && res.structuredContent
+            ? res.structuredContent
+            : JSON.parse((res && res.content && res.content[0] && res.content[0].text) || "null");
+          const key = JSON.stringify(data);
+          if (key !== lastPayloadKey) {
+            lastPayloadKey = key;
+            render(data);
+          }
+          const err = $("error-text");
+          if (err) err.textContent = "";
+          const foot = $("foot-state");
+          if (foot) foot.textContent = data && data.latest && data.latest.live ? "实时更新中" : "已连接";
+        } catch (error) {
+          const err = $("error-text");
+          if (err) err.textContent = error && error.message ? error.message : String(error);
+          const foot = $("foot-state");
+          if (foot) foot.textContent = "读取失败，重试中…";
+        } finally {
+          polling = false;
+        }
+      }
+
+      async function boot() {
+        if (window.parent === window) {
+          const foot = $("foot-state");
+          if (foot) foot.textContent = "请在 ZCode 中打开此页面";
+          return;
+        }
+        try {
+          const result = await request("ui/initialize", {
+            appInfo: { name: "token-speed", version: "0.2.0" },
+            appCapabilities: {},
+            protocolVersion: "2026-01-26",
+          });
+          const theme = result && result.hostContext && result.hostContext.theme;
+          if (theme === "dark" || theme === "light") {
+            document.documentElement.dataset.theme = theme;
+          }
+          notify("ui/notifications/initialized", {});
+          connected = true;
+          await refresh();
+          setInterval(refresh, 800);
+        } catch (error) {
+          const foot = $("foot-state");
+          if (foot) foot.textContent = "连接 ZCode 失败，重试中…";
+          const err = $("error-text");
+          if (err) err.textContent = error && error.message ? error.message : String(error);
+          setTimeout(boot, 1200);
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
