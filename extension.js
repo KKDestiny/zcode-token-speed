@@ -42,7 +42,10 @@ function providerLabel(model) {
 function resolveDataDir(ctx) {
   const p = ctx?.extension?.dataPath;
   if (typeof p === "string" && p.trim()) return p.trim();
-  return path.join(os.homedir(), ".zcode", "cli", "plugins", "data", "token-speed@inline");
+  // Fallback mirrors the host layout: <name>@<marketplace>, e.g. zcode-token-speed@inline.
+  const id = ctx?.extension?.id;
+  const pluginId = typeof id === "string" && id.trim() ? id.trim() : "zcode-token-speed@inline";
+  return path.join(os.homedir(), ".zcode", "cli", "plugins", "data", pluginId);
 }
 
 function createEmptyUsage() {
@@ -171,7 +174,7 @@ function saveStore() {
     fs.writeFileSync(tmp, JSON.stringify(store, null, 2));
     fs.renameSync(tmp, statsFile);
   } catch (error) {
-    ctxRef?.log?.warn?.(`token-speed save failed: ${error?.message ?? String(error)}`);
+    ctxRef?.log?.warn?.(`zcode-token-speed save failed: ${error?.message ?? String(error)}`);
   }
 }
 
@@ -192,7 +195,7 @@ function updateSlot(sessionId, text, tooltip) {
     if (sessionId) ctxRef.slots.update("tps", patch, { sessionId });
     else ctxRef.slots.update("tps", patch);
   } catch (error) {
-    ctxRef?.log?.warn?.(`token-speed slot update failed: ${error?.message ?? String(error)}`);
+    ctxRef?.log?.warn?.(`zcode-token-speed slot update failed: ${error?.message ?? String(error)}`);
   }
 }
 
@@ -453,7 +456,7 @@ export async function activate(ctx) {
   }
   statsFile = path.join(dataDir, "stats.json");
   loadStore();
-  ctx.log.info(`token-speed activated data=${statsFile}`);
+  ctx.log.info(`zcode-token-speed activated data=${statsFile}`);
 
   // App-wide default: idle shows a dash, never the previous round's speed.
   updateSlot(null, IDLE_TEXT, IDLE_TOOLTIP);
@@ -461,7 +464,7 @@ export async function activate(ctx) {
   ctx.views.register("history", {
     entry: "./view.html",
     onDidOpen() {
-      ctx.log.info("token-speed history view opened");
+      ctx.log.info("zcode-token-speed history view opened");
     },
     tools: {
       get_stats: {
@@ -494,7 +497,7 @@ export async function activate(ctx) {
     try {
       await ctx.views.open("history", sessionId ? { sessionId } : undefined);
     } catch (error) {
-      ctx.log.warn(`token-speed open view failed: ${error?.message ?? String(error)}`);
+      ctx.log.warn(`zcode-token-speed open view failed: ${error?.message ?? String(error)}`);
     }
   });
 

@@ -1,0 +1,17 @@
+{
+  "name": "kkdestiny",
+  "description": "Plugins by KKDestiny for ZCode.",
+  "plugins": [
+    {
+      "name": "zcode-token-speed",
+      "source": "./",
+      "version": "0.2.0",
+      "description": "在输入框状态行实时显示输出速度，并统计当前会话与全部会话的 Token 用量。",
+      "displayName": "ZCode Token Speed",
+      "displayName_i18n": {
+        "zh-CN": "输出速度统计"
+      },
+      "category": "productivity"
+    }
+  ]
+}

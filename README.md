@@ -1,4 +1,4 @@
-# token-speed
+# zcode-token-speed
 
 在 ZCode 输入框下方的 `composer.status` 状态行实时显示当前 AI 回复速度，并记录最近几轮的输出统计。
 
@@ -19,7 +19,7 @@
   - 页面每 800ms 刷新一次
 - 历史数据按 `sessionId` 分别保存在扩展自己的 dataPath 目录：
   - 持久化文件：`<plugin dataPath>/stats.json`
-  - 当前本机位置：`~/.zcode/cli/plugins/data/token-speed@inline/stats.json`
+  - 存放位置：`~/.zcode/cli/plugins/data/zcode-token-speed@<插件来源>/stats.json`，本地目录加载时为 `zcode-token-speed@inline`，从市场安装时为 `zcode-token-speed@<市场名>`
   - 每个会话保留最近 500 轮明细，最多保留 200 个会话
   - 另存一份不随明细裁剪的累计统计 `usage`：总输出 Tokens、总轮次、按模型累计（轮次、Tokens、速度/首 Token 平均）
   - 每轮记录：`requestId`、平均速度、首 Token、输出 Tokens、模型、provider、完成时间
@@ -28,26 +28,42 @@
 ## 目录
 
 ```text
-token-speed/
+zcode-token-speed/
   .zcode-plugin/plugin.json   # 插件清单、命令、视图与 UI slot 声明
   extension.js                # 扩展入口、统计存储与事件处理
   view.html                   # 输出速度统计页面（MCP Apps 视图页面）
+  marketplace.json            # 插件市场清单，让仓库可以直接被添加为 ZCode 插件市场
   package.json                # ESM 模块声明
 ```
 
-## 安装与启用
+## 安装
 
-ZCode 通过 `~/.zcode/cli/config.json` 的 `plugins.dirs` 加载本地扩展目录：
+已在 ZCode Desktop 4.2.1 上验证，要求扩展 API `^1.4.0`。
+
+### 通过插件市场安装
+
+仓库根目录的 `marketplace.json` 就是插件市场清单，不需要克隆代码：
+
+1. 打开 设置 → 插件管理（Plugin Management）→ 发现（Discover）
+2. 点击 `+` 添加市场，输入 `KKDestiny/zcode-token-speed`（完整 GitHub 地址也可以）
+3. 在列表中找到 `zcode-token-speed`（ZCode Token Speed），点击「获取（Get）」，安装后默认启用
+4. 状态行还没出现速度图标时，按 `Cmd+K` 执行「重新加载扩展」（`Reload extensions`）
+
+### 本地开发
+
+ZCode 也可以通过 `~/.zcode/cli/config.json` 的 `plugins.dirs` 直接加载本地目录：
 
 ```json
 {
   "plugins": {
     "dirs": [
-      "/Volumes/workplace/workstation/extensions-zcode/token-speed"
+      "/path/to/zcode-token-speed"
     ]
   }
 }
 ```
+
+两种方式选其一即可：同时启用会加载两份扩展，历史统计也会分散到两个数据目录。
 
 ## 开发与热更新
 
