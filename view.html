@@ -165,6 +165,15 @@
       font-weight: 500;
       line-height: 1.35;
     }
+    .meta-provider {
+      display: block;
+      margin-top: 2px;
+      color: var(--fg-3);
+      font-size: 10px;
+      font-weight: 400;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
     .empty {
       margin-top: 8px;
       color: var(--fg-3);
@@ -272,6 +281,37 @@
       font-size: 12px;
       font-weight: 600;
     }
+    .subtabs {
+      display: inline-flex;
+      gap: 2px;
+      padding: 2px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .subtab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-2);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+    .subtab:hover { color: var(--fg); }
+    .subtab[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--fg);
+      font-weight: 600;
+      border-color: var(--border);
+      box-shadow: var(--shadow);
+    }
+    .subtab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .model-list {
       display: flex;
       flex-direction: column;
@@ -288,12 +328,33 @@
     }
     .model-row.total { background: var(--surface-2); }
     .model-main { min-width: 0; flex: 1; }
+    .model-title {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
     .model-name {
       display: block;
       color: var(--fg);
       font-size: 12px;
       font-weight: 600;
       overflow-wrap: anywhere;
+    }
+    .model-provider {
+      display: inline-block;
+      max-width: 100%;
+      padding: 0 6px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--fg-3);
+      font-size: 9.5px;
+      font-weight: 500;
+      line-height: 1.6;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .model-meta {
       display: block;
@@ -347,6 +408,12 @@
       margin-top: 1px;
       color: var(--fg-2);
       font-size: 10px;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    .history-provider {
+      color: var(--fg-3);
+      font-size: 9.5px;
       line-height: 1.3;
       overflow-wrap: anywhere;
     }
@@ -454,6 +521,7 @@
         <div class="meta-item">
           <span class="meta-label">模型</span>
           <strong class="meta-value muted model" id="latest-model">—</strong>
+          <span class="meta-provider" id="latest-provider"></span>
         </div>
       </div>
     </section>
@@ -484,7 +552,11 @@
       </div>
 
       <div class="subhead">
-        <span>按模型统计</span>
+        <div class="subtabs" role="tablist" aria-label="当前会话统计方式">
+          <button class="subtab" type="button" role="tab" data-stats-mode="model" aria-selected="true">按模型统计</button>
+          <button class="subtab" type="button" role="tab" data-stats-mode="provider" aria-selected="false">按供应商统计</button>
+          <button class="subtab" type="button" role="tab" data-stats-mode="combo" aria-selected="false">综合</button>
+        </div>
         <span class="section-count" id="current-model-count"></span>
       </div>
       <div class="model-list" id="current-model-list"></div>
@@ -520,7 +592,11 @@
       </div>
 
       <div class="subhead">
-        <span>按模型统计</span>
+        <div class="subtabs" role="tablist" aria-label="全部会话统计方式">
+          <button class="subtab" type="button" role="tab" data-stats-mode="model" aria-selected="true">按模型统计</button>
+          <button class="subtab" type="button" role="tab" data-stats-mode="provider" aria-selected="false">按供应商统计</button>
+          <button class="subtab" type="button" role="tab" data-stats-mode="combo" aria-selected="false">综合</button>
+        </div>
         <span class="section-count" id="all-model-count"></span>
       </div>
       <div class="model-list" id="all-model-list"></div>
@@ -555,6 +631,7 @@
       let lastPayloadKey = "";
       const ui = {
         activeTab: "current",
+        statsMode: "model",
         currentLimit: PAGE_SIZE,
         loadingMore: false,
         data: null,
@@ -650,11 +727,13 @@
         }
 
         const empty = $("latest-empty");
+        const providerEl = $("latest-provider");
         if (!latest) {
           setText("latest-tps", "—");
           setText("latest-ttft", "—", true);
           setText("latest-tokens", "—", true);
           setText("latest-model", "—", true);
+          if (providerEl) providerEl.textContent = "";
           if (empty) empty.hidden = false;
           return;
         }
@@ -668,32 +747,79 @@
           !Number.isFinite(latest.outputTokens)
         );
         setText("latest-model", latest.model || "未知模型", !latest.model);
+        if (providerEl) {
+          const providerText = latest.providerName || latest.provider;
+          providerEl.textContent = providerText ? "供应商 · " + providerText : "未记录供应商";
+        }
       }
 
-      function renderModelList(prefix, models, totalTokens, totalRounds) {
+      function renderBreakdownList(prefix, statsMode, items, totalTokens, totalRounds) {
         const list = $(prefix + "-model-list");
         if (!list) return;
         list.replaceChildren();
         const count = $(prefix + "-model-count");
-        if (count) count.textContent = models.length ? models.length + " 个模型" : "";
+        if (count) {
+          if (items.length) {
+            if (statsMode === "model") count.textContent = items.length + " 个模型";
+            else if (statsMode === "provider") count.textContent = items.length + " 个供应商";
+            else count.textContent = items.length + " 项";
+          } else {
+            count.textContent = "";
+          }
+        }
 
-        if (!models.length) {
+        if (!items.length) {
           const empty = document.createElement("div");
           empty.className = "model-empty";
-          empty.textContent = "暂无模型使用记录";
+          empty.textContent =
+            statsMode === "model"
+              ? "暂无模型使用记录"
+              : statsMode === "provider"
+                ? "暂无供应商使用记录"
+                : "暂无使用记录";
           list.appendChild(empty);
           return;
         }
 
-        for (const item of models) {
+        for (const item of items) {
           const row = document.createElement("div");
           row.className = "model-row";
 
           const main = document.createElement("div");
           main.className = "model-main";
+          const title = document.createElement("div");
+          title.className = "model-title";
           const name = document.createElement("span");
           name.className = "model-name";
-          name.textContent = item.model || "未知模型";
+
+          if (statsMode === "provider") {
+            name.textContent = item.providerName || item.provider || "未记录供应商";
+            if (item.provider) name.title = item.provider;
+            title.appendChild(name);
+            if (Number.isFinite(item.modelCount) && item.modelCount > 1) {
+              const badge = document.createElement("span");
+              badge.className = "model-provider";
+              badge.textContent = item.modelCount + " 个模型";
+              title.appendChild(badge);
+            }
+          } else if (statsMode === "model") {
+            name.textContent = item.model || "未知模型";
+            title.appendChild(name);
+            if (Number.isFinite(item.providerCount) && item.providerCount > 1) {
+              const badge = document.createElement("span");
+              badge.className = "model-provider";
+              badge.textContent = item.providerCount + " 个供应商";
+              title.appendChild(badge);
+            }
+          } else {
+            name.textContent = item.model || "未知模型";
+            const provider = document.createElement("span");
+            provider.className = "model-provider";
+            provider.textContent = item.providerName || item.provider || "未记录供应商";
+            if (item.provider) provider.title = item.provider;
+            title.append(name, provider);
+          }
+
           const meta = document.createElement("span");
           meta.className = "model-meta";
           const bits = [
@@ -703,7 +829,7 @@
           if (Number.isFinite(item.avgTps)) bits.push("均速 " + formatTps(item.avgTps) + " tok/s");
           if (Number.isFinite(item.avgTtftMs)) bits.push("首 Token " + formatTtft(item.avgTtftMs));
           meta.textContent = bits.join(" · ");
-          main.append(name, meta);
+          main.append(title, meta);
 
           const tokens = document.createElement("div");
           tokens.className = "model-tokens";
@@ -725,7 +851,13 @@
         totalName.textContent = "合计";
         const totalMeta = document.createElement("span");
         totalMeta.className = "model-meta";
-        totalMeta.textContent = totalRounds + " 轮 · 全部模型汇总";
+        const scopeLabel =
+          statsMode === "model"
+            ? "全部模型汇总"
+            : statsMode === "provider"
+              ? "全部供应商汇总"
+              : "全部组合汇总";
+        totalMeta.textContent = totalRounds + " 轮 · " + scopeLabel;
         totalMain.append(totalName, totalMeta);
         const totalTokensEl = document.createElement("div");
         totalTokensEl.className = "model-tokens";
@@ -762,7 +894,11 @@
           const model = document.createElement("div");
           model.className = "history-model";
           model.textContent = item.model || "未知模型";
-          left.append(time, model);
+          const provider = document.createElement("div");
+          provider.className = "history-provider";
+          provider.textContent = item.providerName || item.provider || "未记录供应商";
+          if (item.provider) provider.title = item.provider;
+          left.append(time, model, provider);
 
           const speed = document.createElement("div");
           speed.className = "history-cell";
@@ -840,8 +976,11 @@
           totalRounds > 0 ? formatTokens(Math.round(totalTokens / totalRounds)) : "—"
         );
 
-        const models = Array.isArray(scope.models) ? scope.models : [];
-        renderModelList(prefix, models, totalTokens, totalRounds);
+        const breakdown = scope.breakdown || {};
+        const breakdownField =
+          ui.statsMode === "model" ? "byModel" : ui.statsMode === "provider" ? "byProvider" : "byCombo";
+        const items = Array.isArray(breakdown[breakdownField]) ? breakdown[breakdownField] : [];
+        renderBreakdownList(prefix, ui.statsMode, items, totalTokens, totalRounds);
 
         const history = Array.isArray(scope.history) ? scope.history : [];
         const historyCount = $(prefix + "-history-count");
@@ -885,6 +1024,18 @@
         for (const name of ["current", "all"]) {
           const panel = $("panel-" + name);
           if (panel) panel.hidden = name !== tab;
+        }
+      }
+
+      function setStatsMode(mode) {
+        if (mode !== "model" && mode !== "provider" && mode !== "combo") return;
+        ui.statsMode = mode;
+        for (const btn of document.querySelectorAll("[data-stats-mode]")) {
+          btn.setAttribute("aria-selected", btn.dataset.statsMode === mode ? "true" : "false");
+        }
+        if (ui.data) {
+          renderScope("current", "current", ui.data.current || {});
+          renderScope("all", "all", ui.data.all || {});
         }
       }
 
@@ -949,7 +1100,11 @@
         for (const btn of document.querySelectorAll("[data-tab]")) {
           btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
         }
+        for (const btn of document.querySelectorAll("[data-stats-mode]")) {
+          btn.addEventListener("click", () => setStatsMode(btn.dataset.statsMode));
+        }
         setActiveTab(ui.activeTab);
+        setStatsMode(ui.statsMode);
       }
 
       async function boot() {
@@ -960,7 +1115,7 @@
         }
         try {
           const result = await request("ui/initialize", {
-            appInfo: { name: "zcode-token-speed", version: "0.2.0" },
+            appInfo: { name: "zcode-token-speed", version: "0.3.0" },
             appCapabilities: {},
             protocolVersion: "2026-01-26",
           });

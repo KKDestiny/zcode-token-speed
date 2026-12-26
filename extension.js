@@ -18,6 +18,8 @@ let store = { version: 2, sessions: {}, usage: { totalTokens: 0, totalRounds: 0,
 const currentBySession = new Map();
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
 const idleTimers = new Map();
+/** @type {Map<string, string>} */
+const providerNames = new Map();
 
 function formatSlotSpeed(value) {
   if (!Number.isFinite(value) || value < 0) return null;
@@ -39,6 +41,32 @@ function providerLabel(model) {
   return id || null;
 }
 
+async function refreshProviderNames() {
+  try {
+    const list = await ctxRef?.models?.list?.();
+    if (!Array.isArray(list)) return;
+    for (const model of list) {
+      if (!model || typeof model !== "object") continue;
+      const providerId = typeof model.providerId === "string" ? model.providerId.trim() : "";
+      const providerName = typeof model.providerName === "string" ? model.providerName.trim() : "";
+      if (providerId && providerName) providerNames.set(providerId, providerName);
+    }
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed models.list failed: ${error?.message ?? String(error)}`);
+  }
+}
+
+function resolveProviderName(provider) {
+  if (typeof provider !== "string" || !provider.trim()) return null;
+  return providerNames.get(provider) || provider;
+}
+
+function withProviderName(item) {
+  if (!item || typeof item !== "object") return item;
+  const provider = typeof item.provider === "string" && item.provider.trim() ? item.provider.trim() : null;
+  return { ...item, provider, providerName: provider ? resolveProviderName(provider) : null };
+}
+
 function resolveDataDir(ctx) {
   const p = ctx?.extension?.dataPath;
   if (typeof p === "string" && p.trim()) return p.trim();
@@ -46,6 +74,46 @@ function resolveDataDir(ctx) {
   const id = ctx?.extension?.id;
   const pluginId = typeof id === "string" && id.trim() ? id.trim() : "zcode-token-speed@inline";
   return path.join(os.homedir(), ".zcode", "cli", "plugins", "data", pluginId);
+}
+
+const UNKNOWN_MODEL = "未知模型";
+const UNKNOWN_PROVIDER = "未记录供应商";
+
+function roundModelKey(round) {
+  return typeof round?.model === "string" && round.model.trim() ? round.model.trim() : UNKNOWN_MODEL;
+}
+
+function roundProviderKey(round) {
+  return typeof round?.provider === "string" && round.provider.trim() ? round.provider.trim() : UNKNOWN_PROVIDER;
+}
+
+function createBucket() {
+  return { rounds: 0, tokens: 0, tpsSum: 0, tpsCount: 0, ttftSum: 0, ttftCount: 0 };
+}
+
+function normalizeBucket(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    rounds: Number.isFinite(raw.rounds) && raw.rounds >= 0 ? raw.rounds : 0,
+    tokens: Number.isFinite(raw.tokens) && raw.tokens >= 0 ? raw.tokens : 0,
+    tpsSum: Number.isFinite(raw.tpsSum) ? raw.tpsSum : 0,
+    tpsCount: Number.isFinite(raw.tpsCount) && raw.tpsCount >= 0 ? raw.tpsCount : 0,
+    ttftSum: Number.isFinite(raw.ttftSum) ? raw.ttftSum : 0,
+    ttftCount: Number.isFinite(raw.ttftCount) && raw.ttftCount >= 0 ? raw.ttftCount : 0,
+  };
+}
+
+function addToBucket(bucket, round, tokens) {
+  bucket.rounds = (Number.isFinite(bucket.rounds) ? bucket.rounds : 0) + 1;
+  bucket.tokens = (Number.isFinite(bucket.tokens) ? bucket.tokens : 0) + tokens;
+  if (Number.isFinite(round.avgTps)) {
+    bucket.tpsSum = (Number.isFinite(bucket.tpsSum) ? bucket.tpsSum : 0) + round.avgTps;
+    bucket.tpsCount = (Number.isFinite(bucket.tpsCount) ? bucket.tpsCount : 0) + 1;
+  }
+  if (Number.isFinite(round.ttftMs)) {
+    bucket.ttftSum = (Number.isFinite(bucket.ttftSum) ? bucket.ttftSum : 0) + round.ttftMs;
+    bucket.ttftCount = (Number.isFinite(bucket.ttftCount) ? bucket.ttftCount : 0) + 1;
+  }
 }
 
 function createEmptyUsage() {
@@ -59,22 +127,22 @@ function addRoundToUsage(usage, round) {
   usage.totalRounds = (Number.isFinite(usage.totalRounds) ? usage.totalRounds : 0) + 1;
   usage.totalTokens = (Number.isFinite(usage.totalTokens) ? usage.totalTokens : 0) + tokens;
 
-  const key = typeof round.model === "string" && round.model.trim() ? round.model.trim() : "未知模型";
-  let item = usage.models[key];
+  const model = roundModelKey(round);
+  let item = usage.models[model];
   if (!item || typeof item !== "object") {
-    item = { rounds: 0, tokens: 0, tpsSum: 0, tpsCount: 0, ttftSum: 0, ttftCount: 0 };
-    usage.models[key] = item;
+    item = createBucket();
+    usage.models[model] = item;
   }
-  item.rounds = (Number.isFinite(item.rounds) ? item.rounds : 0) + 1;
-  item.tokens = (Number.isFinite(item.tokens) ? item.tokens : 0) + tokens;
-  if (Number.isFinite(round.avgTps)) {
-    item.tpsSum = (Number.isFinite(item.tpsSum) ? item.tpsSum : 0) + round.avgTps;
-    item.tpsCount = (Number.isFinite(item.tpsCount) ? item.tpsCount : 0) + 1;
+  addToBucket(item, round, tokens);
+
+  if (!item.providers || typeof item.providers !== "object") item.providers = {};
+  const provider = roundProviderKey(round);
+  let providerItem = item.providers[provider];
+  if (!providerItem || typeof providerItem !== "object") {
+    providerItem = createBucket();
+    item.providers[provider] = providerItem;
   }
-  if (Number.isFinite(round.ttftMs)) {
-    item.ttftSum = (Number.isFinite(item.ttftSum) ? item.ttftSum : 0) + round.ttftMs;
-    item.ttftCount = (Number.isFinite(item.ttftCount) ? item.ttftCount : 0) + 1;
-  }
+  addToBucket(providerItem, round, tokens);
 }
 
 function buildUsageFromSessions(sessions) {
@@ -83,6 +151,24 @@ function buildUsageFromSessions(sessions) {
     for (const round of session?.rounds ?? []) addRoundToUsage(usage, round);
   }
   return usage;
+}
+
+function buildProviderUsageFromSessions(sessions, model) {
+  const providers = {};
+  for (const session of Object.values(sessions)) {
+    for (const round of session?.rounds ?? []) {
+      if (roundModelKey(round) !== model) continue;
+      const provider = roundProviderKey(round);
+      let bucket = providers[provider];
+      if (!bucket) {
+        bucket = createBucket();
+        providers[provider] = bucket;
+      }
+      const tokens = Number.isFinite(round.outputTokens) && round.outputTokens > 0 ? round.outputTokens : 0;
+      addToBucket(bucket, round, tokens);
+    }
+  }
+  return providers;
 }
 
 function normalizeUsage(raw, sessions) {
@@ -94,19 +180,45 @@ function normalizeUsage(raw, sessions) {
   }
   const models = {};
   for (const [model, item] of Object.entries(raw.models)) {
-    if (!item || typeof item !== "object") continue;
-    const rounds = Number.isFinite(item.rounds) && item.rounds >= 0 ? item.rounds : 0;
-    const tokens = Number.isFinite(item.tokens) && item.tokens >= 0 ? item.tokens : 0;
-    const tpsCount = Number.isFinite(item.tpsCount) && item.tpsCount >= 0 ? item.tpsCount : 0;
-    const ttftCount = Number.isFinite(item.ttftCount) && item.ttftCount >= 0 ? item.ttftCount : 0;
-    models[model] = {
-      rounds,
-      tokens,
-      tpsSum: Number.isFinite(item.tpsSum) ? item.tpsSum : 0,
-      tpsCount,
-      ttftSum: Number.isFinite(item.ttftSum) ? item.ttftSum : 0,
-      ttftCount,
-    };
+    const bucket = normalizeBucket(item);
+    if (!bucket) continue;
+
+    let providers = {};
+    if (item.providers && typeof item.providers === "object" && Object.keys(item.providers).length > 0) {
+      for (const [provider, providerItem] of Object.entries(item.providers)) {
+        const normalized = normalizeBucket(providerItem);
+        if (normalized) providers[provider] = normalized;
+      }
+    } else {
+      // Legacy usage records have no provider breakdown: rebuild it from stored session
+      // rounds, then put any pruned remainder into the unknown-provider bucket.
+      providers = buildProviderUsageFromSessions(sessions, model);
+      let seenRounds = 0;
+      let seenTokens = 0;
+      for (const providerItem of Object.values(providers)) {
+        seenRounds += providerItem.rounds;
+        seenTokens += providerItem.tokens;
+      }
+      const missingRounds = Math.max(0, bucket.rounds - seenRounds);
+      const missingTokens = Math.max(0, bucket.tokens - seenTokens);
+      if (missingRounds > 0 || missingTokens > 0) {
+        let unknown = providers[UNKNOWN_PROVIDER];
+        if (!unknown) {
+          unknown = createBucket();
+          providers[UNKNOWN_PROVIDER] = unknown;
+        }
+        unknown.rounds += missingRounds;
+        unknown.tokens += missingTokens;
+        // Pruned rounds carry no speed/TTFT detail; a partial average from the
+        // surviving rounds would misrepresent the whole bucket.
+        unknown.tpsSum = 0;
+        unknown.tpsCount = 0;
+        unknown.ttftSum = 0;
+        unknown.ttftCount = 0;
+      }
+    }
+
+    models[model] = { ...bucket, providers };
   }
   return {
     totalTokens: Math.max(0, raw.totalTokens),
@@ -287,24 +399,115 @@ function toPublicRound(round) {
   };
 }
 
+function toBreakdownStat(model, provider, bucket, totalTokens) {
+  const tokens = Number.isFinite(bucket.tokens) ? bucket.tokens : 0;
+  return {
+    model,
+    provider,
+    rounds: Number.isFinite(bucket.rounds) ? bucket.rounds : 0,
+    tokens,
+    share: totalTokens > 0 ? tokens / totalTokens : 0,
+    avgTps:
+      Number.isFinite(bucket.tpsCount) && bucket.tpsCount > 0 && Number.isFinite(bucket.tpsSum)
+        ? bucket.tpsSum / bucket.tpsCount
+        : null,
+    avgTtftMs:
+      Number.isFinite(bucket.ttftCount) && bucket.ttftCount > 0 && Number.isFinite(bucket.ttftSum)
+        ? bucket.ttftSum / bucket.ttftCount
+        : null,
+  };
+}
+
+function compareBreakdownStats(a, b) {
+  return (
+    b.tokens - a.tokens ||
+    b.rounds - a.rounds ||
+    String(a.model ?? "").localeCompare(String(b.model ?? "")) ||
+    String(a.provider ?? "").localeCompare(String(b.provider ?? ""))
+  );
+}
+
+function mergeBucket(target, source) {
+  target.rounds += source.rounds;
+  target.tokens += source.tokens;
+  target.tpsSum += source.tpsSum;
+  target.tpsCount += source.tpsCount;
+  target.ttftSum += source.ttftSum;
+  target.ttftCount += source.ttftCount;
+}
+
+function withProviderNames(breakdown) {
+  if (!breakdown || typeof breakdown !== "object") return { byModel: [], byProvider: [], byCombo: [] };
+  return {
+    byModel: Array.isArray(breakdown.byModel) ? breakdown.byModel.map(withProviderName) : [],
+    byProvider: Array.isArray(breakdown.byProvider) ? breakdown.byProvider.map(withProviderName) : [],
+    byCombo: Array.isArray(breakdown.byCombo) ? breakdown.byCombo.map(withProviderName) : [],
+  };
+}
+
 function summarizeAllSessions() {
   const usage = store.usage && typeof store.usage === "object" ? store.usage : createEmptyUsage();
   const totalTokens = Number.isFinite(usage.totalTokens) ? usage.totalTokens : 0;
   const totalRounds = Number.isFinite(usage.totalRounds) ? usage.totalRounds : 0;
-  const models = Object.entries(usage.models ?? {})
-    .filter(([, item]) => item && typeof item === "object")
-    .map(([model, m]) => ({
-      model,
-      rounds: Number.isFinite(m.rounds) ? m.rounds : 0,
-      tokens: Number.isFinite(m.tokens) ? m.tokens : 0,
-      share: totalTokens > 0 ? (Number.isFinite(m.tokens) ? m.tokens : 0) / totalTokens : 0,
-      avgTps: Number.isFinite(m.tpsCount) && m.tpsCount > 0 && Number.isFinite(m.tpsSum) ? m.tpsSum / m.tpsCount : null,
-      avgTtftMs:
-        Number.isFinite(m.ttftCount) && m.ttftCount > 0 && Number.isFinite(m.ttftSum) ? m.ttftSum / m.ttftCount : null,
-    }))
-    .sort((a, b) => b.tokens - a.tokens || b.rounds - a.rounds || a.model.localeCompare(b.model));
+  const byModel = [];
+  const providerBuckets = new Map();
+  const providerModels = new Map();
+  const byCombo = [];
 
-  return { totalTokens, totalRounds, models };
+  for (const [model, item] of Object.entries(usage.models ?? {})) {
+    if (!item || typeof item !== "object") continue;
+    const modelBucket = normalizeBucket(item);
+    if (!modelBucket) continue;
+
+    const providerEntries =
+      item.providers && typeof item.providers === "object" ? Object.entries(item.providers) : [];
+    const validEntries = providerEntries
+      .map(([provider, raw]) => [provider, normalizeBucket(raw)])
+      .filter(([, bucket]) => bucket !== null);
+
+    if (validEntries.length === 0) {
+      // Legacy usage row without a provider breakdown: treat it as an unknown provider.
+      const fallback = normalizeBucket(item);
+      if (fallback) {
+        byCombo.push(toBreakdownStat(model, UNKNOWN_PROVIDER, fallback, totalTokens));
+        let providerBucket = providerBuckets.get(UNKNOWN_PROVIDER);
+        if (!providerBucket) {
+          providerBucket = createBucket();
+          providerBuckets.set(UNKNOWN_PROVIDER, providerBucket);
+        }
+        mergeBucket(providerBucket, fallback);
+        if (!providerModels.has(UNKNOWN_PROVIDER)) providerModels.set(UNKNOWN_PROVIDER, new Set());
+        providerModels.get(UNKNOWN_PROVIDER).add(model);
+      }
+    } else {
+      for (const [provider, bucket] of validEntries) {
+        byCombo.push(toBreakdownStat(model, provider, bucket, totalTokens));
+        let providerBucket = providerBuckets.get(provider);
+        if (!providerBucket) {
+          providerBucket = createBucket();
+          providerBuckets.set(provider, providerBucket);
+        }
+        mergeBucket(providerBucket, bucket);
+        if (!providerModels.has(provider)) providerModels.set(provider, new Set());
+        providerModels.get(provider).add(model);
+      }
+    }
+
+    const modelRow = toBreakdownStat(model, null, modelBucket, totalTokens);
+    modelRow.providerCount = validEntries.length || 1;
+    byModel.push(modelRow);
+  }
+
+  const byProvider = [...providerBuckets.entries()].map(([provider, bucket]) => {
+    const row = toBreakdownStat(null, provider, bucket, totalTokens);
+    row.modelCount = providerModels.get(provider)?.size ?? 0;
+    return row;
+  });
+
+  byModel.sort(compareBreakdownStats);
+  byProvider.sort(compareBreakdownStats);
+  byCombo.sort(compareBreakdownStats);
+  return { totalTokens, totalRounds, breakdown: { byModel, byProvider, byCombo } };
 }
 
 function findFallbackSessionId() {
@@ -327,42 +530,64 @@ function findFallbackSessionId() {
 function summarizeRounds(rounds) {
   let totalTokens = 0;
   let totalRounds = 0;
-  const byModel = new Map();
+  const byModelBuckets = new Map();
+  const byProviderBuckets = new Map();
+  const byComboBuckets = new Map();
+  const modelProviders = new Map();
+  const providerModels = new Map();
 
   for (const round of rounds) {
     totalRounds += 1;
     const tokens = Number.isFinite(round.outputTokens) && round.outputTokens > 0 ? round.outputTokens : 0;
     totalTokens += tokens;
-    const key = typeof round.model === "string" && round.model.trim() ? round.model.trim() : "未知模型";
-    let item = byModel.get(key);
-    if (!item) {
-      item = { model: key, rounds: 0, tokens: 0, tpsSum: 0, tpsCount: 0, ttftSum: 0, ttftCount: 0 };
-      byModel.set(key, item);
+    const model = roundModelKey(round);
+    const provider = roundProviderKey(round);
+
+    let modelBucket = byModelBuckets.get(model);
+    if (!modelBucket) {
+      modelBucket = createBucket();
+      byModelBuckets.set(model, modelBucket);
     }
-    item.rounds += 1;
-    item.tokens += tokens;
-    if (Number.isFinite(round.avgTps)) {
-      item.tpsSum += round.avgTps;
-      item.tpsCount += 1;
+    addToBucket(modelBucket, round, tokens);
+    if (!modelProviders.has(model)) modelProviders.set(model, new Set());
+    modelProviders.get(model).add(provider);
+
+    let providerBucket = byProviderBuckets.get(provider);
+    if (!providerBucket) {
+      providerBucket = createBucket();
+      byProviderBuckets.set(provider, providerBucket);
     }
-    if (Number.isFinite(round.ttftMs)) {
-      item.ttftSum += round.ttftMs;
-      item.ttftCount += 1;
+    addToBucket(providerBucket, round, tokens);
+    if (!providerModels.has(provider)) providerModels.set(provider, new Set());
+    providerModels.get(provider).add(model);
+
+    const comboKey = `${model}\u0000${provider}`;
+    let comboBucket = byComboBuckets.get(comboKey);
+    if (!comboBucket) {
+      comboBucket = { model, provider, ...createBucket() };
+      byComboBuckets.set(comboKey, comboBucket);
     }
+    addToBucket(comboBucket, round, tokens);
   }
 
-  const models = [...byModel.values()]
-    .map((m) => ({
-      model: m.model,
-      rounds: m.rounds,
-      tokens: m.tokens,
-      share: totalTokens > 0 ? m.tokens / totalTokens : 0,
-      avgTps: m.tpsCount > 0 ? m.tpsSum / m.tpsCount : null,
-      avgTtftMs: m.ttftCount > 0 ? m.ttftSum / m.ttftCount : null,
-    }))
-    .sort((a, b) => b.tokens - a.tokens || b.rounds - a.rounds || a.model.localeCompare(b.model));
+  const byModel = [...byModelBuckets.entries()].map(([model, bucket]) => {
+    const row = toBreakdownStat(model, null, bucket, totalTokens);
+    row.providerCount = modelProviders.get(model)?.size ?? 0;
+    return row;
+  });
+  const byProvider = [...byProviderBuckets.entries()].map(([provider, bucket]) => {
+    const row = toBreakdownStat(null, provider, bucket, totalTokens);
+    row.modelCount = providerModels.get(provider)?.size ?? 0;
+    return row;
+  });
+  const byCombo = [...byComboBuckets.values()].map((item) =>
+    toBreakdownStat(item.model, item.provider, item, totalTokens)
+  );
 
-  return { totalTokens, totalRounds, models };
+  byModel.sort(compareBreakdownStats);
+  byProvider.sort(compareBreakdownStats);
+  byCombo.sort(compareBreakdownStats);
+  return { totalTokens, totalRounds, breakdown: { byModel, byProvider, byCombo } };
 }
 
 function listRecentAllRounds(limit) {
@@ -383,8 +608,8 @@ function getStats(requestedSessionId, requestedLimit = DEFAULT_HISTORY_LIMIT) {
   const globalSummary = summarizeAllSessions();
   const all = {
     total: { tokens: globalSummary.totalTokens, rounds: globalSummary.totalRounds },
-    models: globalSummary.models,
-    history: listRecentAllRounds(GLOBAL_HISTORY_LIMIT),
+    breakdown: withProviderNames(globalSummary.breakdown),
+    history: listRecentAllRounds(GLOBAL_HISTORY_LIMIT).map(withProviderName),
     totalRounds: globalSummary.totalRounds,
     shownRounds: Math.min(GLOBAL_HISTORY_LIMIT, globalSummary.totalRounds),
   };
@@ -397,7 +622,7 @@ function getStats(requestedSessionId, requestedLimit = DEFAULT_HISTORY_LIMIT) {
       latest: null,
       current: {
         total: { tokens: 0, rounds: 0 },
-        models: [],
+        breakdown: { byModel: [], byProvider: [], byCombo: [] },
         history: [],
         totalRounds: 0,
         loadedRounds: 0,
@@ -411,11 +636,11 @@ function getStats(requestedSessionId, requestedLimit = DEFAULT_HISTORY_LIMIT) {
   const current = currentBySession.get(sessionId);
   const rounds = [...(store.sessions[sessionId]?.rounds ?? [])].reverse();
   const summary = summarizeRounds(rounds);
-  const history = rounds.slice(0, historyLimit).map(toPublicRound);
+  const history = rounds.slice(0, historyLimit).map(toPublicRound).map(withProviderName);
 
   let latest = null;
   if (current) {
-    latest = {
+    latest = withProviderName({
       live: true,
       requestId: current.requestId,
       avgTps: current.avgTps,
@@ -424,9 +649,9 @@ function getStats(requestedSessionId, requestedLimit = DEFAULT_HISTORY_LIMIT) {
       model: current.model,
       provider: current.provider,
       finishedAt: null,
-    };
+    });
   } else if (rounds.length > 0) {
-    latest = { live: false, ...toPublicRound(rounds[0]) };
+    latest = { live: false, ...withProviderName(toPublicRound(rounds[0])) };
   }
 
   return {
@@ -435,7 +660,7 @@ function getStats(requestedSessionId, requestedLimit = DEFAULT_HISTORY_LIMIT) {
     latest,
     current: {
       total: { tokens: summary.totalTokens, rounds: summary.totalRounds },
-      models: summary.models,
+      breakdown: withProviderNames(summary.breakdown),
       history,
       totalRounds: rounds.length,
       loadedRounds: history.length,
@@ -457,6 +682,7 @@ export async function activate(ctx) {
   statsFile = path.join(dataDir, "stats.json");
   loadStore();
   ctx.log.info(`zcode-token-speed activated data=${statsFile}`);
+  void refreshProviderNames();
 
   // App-wide default: idle shows a dash, never the previous round's speed.
   updateSlot(null, IDLE_TEXT, IDLE_TOOLTIP);
@@ -465,6 +691,7 @@ export async function activate(ctx) {
     entry: "./view.html",
     onDidOpen() {
       ctx.log.info("zcode-token-speed history view opened");
+      void refreshProviderNames();
     },
     tools: {
       get_stats: {
