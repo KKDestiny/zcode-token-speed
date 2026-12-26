@@ -22,11 +22,13 @@
     - 全部会话的「最近几轮」最多展示最近 20 轮
   - 页面每 800ms 刷新一次
 - 历史数据按 `sessionId` 分别保存在扩展自己的 dataPath 目录：
-  - 持久化文件：`<plugin dataPath>/stats.json`
-  - 存放位置：`~/.zcode/cli/plugins/data/zcode-token-speed@<插件来源>/stats.json`，本地目录加载时为 `zcode-token-speed@inline`，从市场安装时为 `zcode-token-speed@<市场名>`
+  - 持久化文件：`<plugin dataPath>/usage.json`（累计统计）+ `<plugin dataPath>/sessions/<hash>.json`（每个会话的最近明细）
+  - 存放位置：`~/.zcode/cli/plugins/data/zcode-token-speed@<插件来源>/`，本地目录加载时为 `zcode-token-speed@inline`，从市场安装时为 `zcode-token-speed@<市场名>`
   - 每个会话保留最近 500 轮明细，最多保留 200 个会话
-  - 另存一份不随明细裁剪的累计统计 `usage`：总输出 Tokens、总轮次、按模型累计，并在每个模型下按 `provider` 分桶累计（轮次、Tokens、速度/首 Token 平均）
-  - 旧版没有 `providers` 分桶的历史数据会在加载时自动迁移：能从会话明细恢复的按真实 `provider` 归档，已被裁剪的轮次归入「未记录供应商」，不会丢弃累计总数
+  - `usage.json` 是不随明细裁剪的累计统计：总输出 Tokens、总轮次、按模型累计，并在每个模型下按 `provider` 分桶累计（轮次、Tokens、速度/首 Token 平均）
+  - 旧版单文件 `stats.json` 会在加载时自动迁移到 `usage.json` + `sessions/`，原文件保留为 `stats.json.bak`；旧版没有 `providers` 分桶的历史数据同样会迁移：能从会话明细恢复的按真实 `provider` 归档，已被裁剪的轮次归入「未记录供应商」，不会丢弃累计总数
+  - 写入策略：每轮结束后先更新内存，等待 400ms 合并连续写入，使用紧凑 JSON + 临时文件原子 `rename` 落盘；扩展停用时强制 flush。损坏的文件会重命名保留为 `.corrupt-<时间戳>` 后再重建
+  - 多窗口/多实例：每个会话写独立文件，写入前会合并磁盘上已有的轮次；`usage.json` 写入前通过 `.usage.lock` 加锁并合并磁盘最新累计值，避免互相覆盖
   - 每轮记录：`requestId`、平均速度、首 Token、输出 Tokens、模型、provider、完成时间
   - 说明：当前 ZCode 扩展 API 的 `models.onDidGenerate` 只提供输出 Tokens（`outputTokens`），拿不到输入 Tokens / 缓存 Tokens，因此页面统计的是「输出 Tokens」；汇总也按这个口径计算
 

@@ -1,6 +1,6 @@
 {
   "name": "zcode-token-speed",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Show live output token speed in the composer status row and keep recent round statistics.",
   "author": {
     "name": "linxiaozhou.com"

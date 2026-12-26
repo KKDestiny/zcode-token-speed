@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,13 +8,28 @@ const MAX_SESSIONS = 200;
 const DEFAULT_HISTORY_LIMIT = 20;
 const GLOBAL_HISTORY_LIMIT = 20;
 const STREAM_IDLE_RESET_MS = 15_000;
+const SAVE_DEBOUNCE_MS = 400;
+const STORE_VERSION = 3;
+const USAGE_FILE = "usage.json";
+const SESSIONS_DIR = "sessions";
+const LEGACY_STORE_FILE = "stats.json";
+const LEGACY_BACKUP_FILE = "stats.json.bak";
+const LOCK_FILE = ".usage.lock";
+const LOCK_STALE_MS = 5_000;
 const IDLE_TEXT = "—";
 const IDLE_TOOLTIP = "点击查看输出速度统计";
 
 let ctxRef = null;
 let dataDir = "";
-let statsFile = "";
-let store = { version: 2, sessions: {}, usage: { totalTokens: 0, totalRounds: 0, models: {} } };
+let usageFile = "";
+let sessionsDir = "";
+let legacyStoreFile = "";
+let lockFile = "";
+let store = { version: STORE_VERSION, sessions: {}, usage: createEmptyUsage() };
+let usageDelta = createEmptyUsage();
+let usageDirty = false;
+const dirtySessions = new Set();
+let saveTimer = null;
 /** @type {Map<string, {requestId:string, avgTps:number, ttftMs:number|null, outputTokens:number|null, model:string|null, provider:string|null, updatedAt:number}>} */
 const currentBySession = new Map();
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
@@ -227,45 +243,309 @@ function normalizeUsage(raw, sessions) {
   };
 }
 
-function loadStore() {
+function sleepSync(ms) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(statsFile, "utf8"));
+    const buffer = new Int32Array(new SharedArrayBuffer(4));
+    Atomics.wait(buffer, 0, 0, ms);
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+function quarantineFile(file, label) {
+  try {
+    if (!fs.existsSync(file)) return;
+    const dest = `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    fs.renameSync(file, dest);
+    ctxRef?.log?.warn?.(`zcode-token-speed ${label} corrupted; moved to ${dest}`);
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed failed to quarantine ${label}: ${error?.message ?? String(error)}`);
+  }
+}
+
+function writeJsonAtomic(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value));
+  fs.renameSync(tmp, file);
+}
+
+function sessionFilePath(sessionId) {
+  const hash = createHash("sha256").update(String(sessionId)).digest("hex").slice(0, 32);
+  return path.join(sessionsDir, `${hash}.json`);
+}
+
+function normalizeRound(r) {
+  if (!r || typeof r !== "object") return null;
+  if (typeof r.requestId !== "string") return null;
+  if (!Number.isFinite(r.avgTps) || r.avgTps < 0) return null;
+  return {
+    requestId: r.requestId,
+    avgTps: r.avgTps,
+    ttftMs: Number.isFinite(r.ttftMs) && r.ttftMs >= 0 ? r.ttftMs : null,
+    outputTokens: Number.isFinite(r.outputTokens) && r.outputTokens >= 0 ? r.outputTokens : null,
+    model: typeof r.model === "string" ? r.model : null,
+    provider: typeof r.provider === "string" ? r.provider : null,
+    finishedAt: Number.isFinite(r.finishedAt) ? r.finishedAt : 0,
+  };
+}
+
+function normalizeRounds(rawRounds) {
+  if (!Array.isArray(rawRounds)) return [];
+  return rawRounds
+    .map(normalizeRound)
+    .filter((round) => round !== null)
+    .slice(-MAX_ROUNDS_PER_SESSION);
+}
+
+function readSessionFile(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      ctxRef?.log?.warn?.(`zcode-token-speed session read failed (${path.basename(file)}): ${error?.message ?? String(error)}`);
+    }
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object") throw new Error("invalid session file");
+    const sessionId = typeof parsed.sessionId === "string" ? parsed.sessionId : "";
+    if (!sessionId) throw new Error("missing sessionId");
+    return { sessionId, rounds: normalizeRounds(parsed.rounds) };
+  } catch {
+    quarantineFile(file, `session file ${path.basename(file)}`);
+    return null;
+  }
+}
+
+function readUsageFile() {
+  let text;
+  try {
+    text = fs.readFileSync(usageFile, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      ctxRef?.log?.warn?.(`zcode-token-speed usage read failed: ${error?.message ?? String(error)}`);
+    }
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !parsed.models ||
+      typeof parsed.models !== "object" ||
+      !Number.isFinite(parsed.totalTokens) ||
+      !Number.isFinite(parsed.totalRounds)
+    ) {
+      throw new Error("invalid usage file");
+    }
+    return normalizeUsage(parsed, store.sessions);
+  } catch {
+    quarantineFile(usageFile, "usage data");
+    return null;
+  }
+}
+
+function readLegacyStatsFile() {
+  let text;
+  try {
+    text = fs.readFileSync(legacyStoreFile, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      ctxRef?.log?.warn?.(`zcode-token-speed legacy stats read failed: ${error?.message ?? String(error)}`);
+    }
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || !parsed.sessions || typeof parsed.sessions !== "object") {
-      store = { version: 2, sessions: {}, usage: createEmptyUsage() };
-      return;
+      throw new Error("invalid legacy stats file");
     }
     const sessions = {};
     for (const [sessionId, value] of Object.entries(parsed.sessions)) {
       if (!sessionId || !value || !Array.isArray(value.rounds)) continue;
-      const rounds = value.rounds
-        .filter(
-          (r) =>
-            r &&
-            typeof r === "object" &&
-            typeof r.requestId === "string" &&
-            Number.isFinite(r.avgTps) &&
-            r.avgTps >= 0
-        )
-        .map((r) => ({
-          requestId: r.requestId,
-          avgTps: r.avgTps,
-          ttftMs: Number.isFinite(r.ttftMs) && r.ttftMs >= 0 ? r.ttftMs : null,
-          outputTokens: Number.isFinite(r.outputTokens) && r.outputTokens >= 0 ? r.outputTokens : null,
-          model: typeof r.model === "string" ? r.model : null,
-          provider: typeof r.provider === "string" ? r.provider : null,
-          finishedAt: Number.isFinite(r.finishedAt) ? r.finishedAt : 0,
-        }))
-        .slice(-MAX_ROUNDS_PER_SESSION);
+      const rounds = normalizeRounds(value.rounds);
       if (rounds.length > 0) sessions[sessionId] = { rounds };
     }
-    store = {
-      version: 2,
-      sessions,
-      usage: normalizeUsage(parsed.usage, sessions),
-    };
+    return { sessions, usage: normalizeUsage(parsed.usage, sessions) };
   } catch {
-    store = { version: 2, sessions: {}, usage: createEmptyUsage() };
+    quarantineFile(legacyStoreFile, "legacy stats");
+    return null;
   }
+}
+
+function mergeBucketInto(target, source) {
+  target.rounds += Number.isFinite(source.rounds) ? source.rounds : 0;
+  target.tokens += Number.isFinite(source.tokens) ? source.tokens : 0;
+  target.tpsSum += Number.isFinite(source.tpsSum) ? source.tpsSum : 0;
+  target.tpsCount += Number.isFinite(source.tpsCount) ? source.tpsCount : 0;
+  target.ttftSum += Number.isFinite(source.ttftSum) ? source.ttftSum : 0;
+  target.ttftCount += Number.isFinite(source.ttftCount) ? source.ttftCount : 0;
+}
+
+function mergeUsageInto(target, source) {
+  if (!source || typeof source !== "object") return target;
+  target.totalTokens =
+    (Number.isFinite(target.totalTokens) ? target.totalTokens : 0) +
+    (Number.isFinite(source.totalTokens) ? source.totalTokens : 0);
+  target.totalRounds =
+    (Number.isFinite(target.totalRounds) ? target.totalRounds : 0) +
+    (Number.isFinite(source.totalRounds) ? source.totalRounds : 0);
+  if (!target.models || typeof target.models !== "object") target.models = {};
+  for (const [model, item] of Object.entries(source.models ?? {})) {
+    if (!item || typeof item !== "object") continue;
+    let targetItem = target.models[model];
+    if (!targetItem || typeof targetItem !== "object") {
+      targetItem = createBucket();
+      target.models[model] = targetItem;
+    }
+    mergeBucketInto(targetItem, item);
+    if (item.providers && typeof item.providers === "object") {
+      if (!targetItem.providers || typeof targetItem.providers !== "object") targetItem.providers = {};
+      for (const [provider, bucket] of Object.entries(item.providers)) {
+        if (!bucket || typeof bucket !== "object") continue;
+        let targetBucket = targetItem.providers[provider];
+        if (!targetBucket || typeof targetBucket !== "object") {
+          targetBucket = createBucket();
+          targetItem.providers[provider] = targetBucket;
+        }
+        mergeBucketInto(targetBucket, bucket);
+      }
+    }
+  }
+  return target;
+}
+
+function flushSession(sessionId) {
+  const session = store.sessions[sessionId];
+  if (!session || !Array.isArray(session.rounds) || session.rounds.length === 0) return true;
+  const file = sessionFilePath(sessionId);
+  try {
+    const existing = readSessionFile(file);
+    if (existing && existing.sessionId === sessionId) {
+      const byId = new Map();
+      for (const round of existing.rounds) byId.set(round.requestId, round);
+      for (const round of session.rounds) byId.set(round.requestId, round);
+      session.rounds = [...byId.values()]
+        .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0))
+        .slice(-MAX_ROUNDS_PER_SESSION);
+    } else if (session.rounds.length > MAX_ROUNDS_PER_SESSION) {
+      session.rounds = session.rounds.slice(-MAX_ROUNDS_PER_SESSION);
+    }
+    writeJsonAtomic(file, { version: STORE_VERSION, sessionId, rounds: session.rounds });
+    return true;
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed session save failed (${sessionId}): ${error?.message ?? String(error)}`);
+    return false;
+  }
+}
+
+function acquireUsageLock(retries = 0) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const fd = fs.openSync(lockFile, "wx");
+      try {
+        fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
+      } finally {
+        fs.closeSync(fd);
+      }
+      return true;
+    } catch (error) {
+      if (error?.code !== "EEXIST") return false;
+      try {
+        const stat = fs.statSync(lockFile);
+        if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
+          fs.rmSync(lockFile, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (attempt < retries) sleepSync(20);
+      else return false;
+    }
+  }
+  return false;
+}
+
+function releaseUsageLock() {
+  try {
+    fs.rmSync(lockFile, { force: true });
+  } catch {
+    // ignore
+  }
+}
+
+function flushUsage(force = false) {
+  if (!usageDirty && usageDelta.totalRounds === 0) return true;
+  const locked = acquireUsageLock(force ? 4 : 0);
+  if (!locked && !force) return false;
+  if (!locked && force) {
+    ctxRef?.log?.warn?.("zcode-token-speed usage lock busy during shutdown; saving without lock");
+  }
+  try {
+    const disk = readUsageFile();
+    const merged = disk ? mergeUsageInto(disk, usageDelta) : mergeUsageInto(createEmptyUsage(), store.usage);
+    writeJsonAtomic(usageFile, { version: STORE_VERSION, ...merged });
+    store.usage = normalizeUsage(merged, store.sessions);
+    usageDelta = createEmptyUsage();
+    usageDirty = false;
+    return true;
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed usage save failed: ${error?.message ?? String(error)}`);
+    return false;
+  } finally {
+    if (locked) releaseUsageLock();
+  }
+}
+
+function migrateLegacyLayout() {
+  let ok = true;
+  for (const sessionId of Object.keys(store.sessions)) {
+    if (!flushSession(sessionId)) {
+      ok = false;
+      break;
+    }
+  }
+  if (!ok) return;
+  try {
+    writeJsonAtomic(usageFile, { version: STORE_VERSION, ...store.usage });
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed legacy migration failed: ${error?.message ?? String(error)}`);
+    return;
+  }
+  try {
+    if (fs.existsSync(legacyStoreFile)) {
+      fs.renameSync(legacyStoreFile, path.join(dataDir, LEGACY_BACKUP_FILE));
+    }
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed legacy backup failed: ${error?.message ?? String(error)}`);
+  }
+  ctxRef?.log?.info?.("zcode-token-speed migrated stats.json to usage.json + sessions/");
+}
+
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+}
+
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    flushPendingSaves();
+  }, SAVE_DEBOUNCE_MS);
+  saveTimer.unref?.();
+}
+
+function markSaveNeeded(sessionId) {
+  if (sessionId) dirtySessions.add(sessionId);
+  usageDirty = true;
+  scheduleSave();
 }
 
 function pruneSessions() {
@@ -276,17 +556,82 @@ function pruneSessions() {
     const lb = store.sessions[b]?.rounds.at(-1)?.finishedAt ?? 0;
     return lb - la;
   });
-  for (const id of ids.slice(MAX_SESSIONS)) delete store.sessions[id];
+  for (const id of ids.slice(MAX_SESSIONS)) {
+    delete store.sessions[id];
+    dirtySessions.delete(id);
+    try {
+      fs.rmSync(sessionFilePath(id), { force: true });
+    } catch {
+      // ignore cleanup failures
+    }
+  }
 }
 
-function saveStore() {
+function flushPendingSaves(force = false) {
+  clearSaveTimer();
+  pruneSessions();
+  for (const sessionId of [...dirtySessions]) {
+    if (!store.sessions[sessionId]) {
+      dirtySessions.delete(sessionId);
+      continue;
+    }
+    if (flushSession(sessionId)) dirtySessions.delete(sessionId);
+  }
+  if (usageDirty || usageDelta.totalRounds > 0) {
+    flushUsage(force);
+  }
+  if (usageDirty || dirtySessions.size > 0) scheduleSave();
+}
+
+function refreshUsageFromDisk() {
+  const disk = readUsageFile();
+  if (!disk) return;
+  store.usage = normalizeUsage(mergeUsageInto(disk, usageDelta), store.sessions);
+}
+
+function loadStore() {
+  store = { version: STORE_VERSION, sessions: {}, usage: createEmptyUsage() };
+  usageDelta = createEmptyUsage();
+  usageDirty = false;
+  dirtySessions.clear();
+  clearSaveTimer();
+
   try {
-    pruneSessions();
-    const tmp = `${statsFile}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(store, null, 2));
-    fs.renameSync(tmp, statsFile);
+    fs.mkdirSync(sessionsDir, { recursive: true });
   } catch (error) {
-    ctxRef?.log?.warn?.(`zcode-token-speed save failed: ${error?.message ?? String(error)}`);
+    ctxRef?.log?.warn?.(`zcode-token-speed sessions dir error: ${error?.message ?? String(error)}`);
+  }
+
+  try {
+    for (const entry of fs.readdirSync(sessionsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      const loaded = readSessionFile(path.join(sessionsDir, entry.name));
+      if (loaded && loaded.rounds.length > 0) {
+        store.sessions[loaded.sessionId] = { rounds: loaded.rounds };
+      }
+    }
+  } catch (error) {
+    ctxRef?.log?.warn?.(`zcode-token-speed sessions load failed: ${error?.message ?? String(error)}`);
+  }
+
+  const usageLoaded = readUsageFile();
+  if (usageLoaded) {
+    store.usage = usageLoaded;
+    return;
+  }
+
+  const legacy = readLegacyStatsFile();
+  if (legacy) {
+    store.sessions = legacy.sessions;
+    store.usage = legacy.usage;
+    migrateLegacyLayout();
+    return;
+  }
+
+  if (Object.keys(store.sessions).length > 0) {
+    store.usage = buildUsageFromSessions(store.sessions);
+    usageDirty = true;
+    scheduleSave();
   }
 }
 
@@ -374,7 +719,8 @@ function handleFinal(sessionId, event, speed) {
       rounds.splice(0, rounds.length - MAX_ROUNDS_PER_SESSION);
     }
     addRoundToUsage(store.usage, round);
-    saveStore();
+    addRoundToUsage(usageDelta, round);
+    markSaveNeeded(sessionId);
   }
 
   const current = currentBySession.get(sessionId);
@@ -679,9 +1025,12 @@ export async function activate(ctx) {
   } catch {
     // ignore; writes will report the error
   }
-  statsFile = path.join(dataDir, "stats.json");
+  usageFile = path.join(dataDir, USAGE_FILE);
+  sessionsDir = path.join(dataDir, SESSIONS_DIR);
+  legacyStoreFile = path.join(dataDir, LEGACY_STORE_FILE);
+  lockFile = path.join(dataDir, LOCK_FILE);
   loadStore();
-  ctx.log.info(`zcode-token-speed activated data=${statsFile}`);
+  ctx.log.info(`zcode-token-speed activated data=${dataDir}`);
   void refreshProviderNames();
 
   // App-wide default: idle shows a dash, never the previous round's speed.
@@ -691,6 +1040,7 @@ export async function activate(ctx) {
     entry: "./view.html",
     onDidOpen() {
       ctx.log.info("zcode-token-speed history view opened");
+      refreshUsageFromDisk();
       void refreshProviderNames();
     },
     tools: {
@@ -749,6 +1099,6 @@ export async function activate(ctx) {
 export async function deactivate() {
   for (const timer of idleTimers.values()) clearTimeout(timer);
   idleTimers.clear();
-  saveStore();
+  flushPendingSaves(true);
   ctxRef = null;
 }
